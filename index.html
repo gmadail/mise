@@ -156,7 +156,10 @@
   .hero { position: relative; margin: 4px 0 16px; border-radius: var(--radius); overflow: hidden; background: var(--accent-soft); aspect-ratio: 16 / 10; }
   .hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .hero .credit { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); text-decoration: none; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hero .swap { position: absolute; right: 10px; bottom: 10px; padding: 8px 12px; border-radius: 18px; background: rgba(255,255,255,.92); color: var(--ink); font-size: 14px; font-weight: 600; }
+  .hero .btns { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 8px; }
+  .hero.empty img, .hero.empty .credit { display: none; }
+  .hero.empty { aspect-ratio: 16 / 6; }
+  .hero .swap { padding: 8px 12px; border-radius: 18px; background: rgba(255,255,255,.92); color: var(--ink); font-size: 14px; font-weight: 600; }
   .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
   .presets .chip { text-align: center; padding: 14px 0; }
 </style>
@@ -222,7 +225,8 @@
     <button class="link" id="editBtn">Editar</button>
   </div>
   <h1 id="rTitle"></h1>
-  <div class="hero hidden" id="rHero"><img id="rImg" alt=""><a class="credit" id="rCredit" target="_blank" rel="noopener"></a><button class="swap" id="swapImg">Trocar foto</button></div>
+  <div class="hero" id="rHero"><img id="rImg" alt=""><a class="credit" id="rCredit" target="_blank" rel="noopener"></a><div class="btns"><button class="swap" id="ownImg">A minha foto</button><button class="swap" id="swapImg">Trocar foto</button></div></div>
+  <input id="ownInput" type="file" accept="image/*" class="hidden">
 
   <div class="card controls">
     <div class="control">
@@ -595,11 +599,12 @@ function renderList() {
   if (!items.length) { box.innerHTML = '<div class="empty">Nada encontrado.</div>'; return; }
   box.innerHTML = items.map(r => `
     <button class="card recipe-item" data-id="${r.id}">
-      ${r.image ? `<img class="thumb" src="${esc(r.image.thumb || r.image.url)}" alt="" loading="lazy">` : `<span class="dot">${esc((r.title[0] || '?').toUpperCase())}</span>`}
+      ${r.image ? (r.image.source === 'own' ? `<img class="thumb" data-own="${r.id}" alt="">` : `<img class="thumb" src="${esc(r.image.thumb || r.image.url)}" alt="" loading="lazy">`) : `<span class="dot">${esc((r.title[0] || '?').toUpperCase())}</span>`}
       <span><div class="t">${esc(r.title)}</div>
       <div class="s">${r.ingredients.length} ingredientes · ${r.steps.length + 1} passos</div></span>
     </button>`).join('');
   box.querySelectorAll('[data-id]').forEach(b => b.onclick = () => openRecipe(b.dataset.id));
+  box.querySelectorAll('[data-own]').forEach(async img => { const r = recipes.find(x => x.id === img.dataset.own); const u = r && await ownPhotoURL(r); if (u) img.src = u; });
 }
 $('#search').oninput = renderList;
 $('#addBtn').onclick = () => { $('#pasteBox').value = ''; show('add'); };
@@ -1009,17 +1014,80 @@ async function fillMissingPhotos() {
   for (const r of recipes.filter(r => !r.image && !r.imageTried)) await findPhoto(r, true);
   filling = false;
 }
-function renderHero() {
-  const img = current.image;
-  $('#rHero').classList.toggle('hidden', !img);
+async function renderHero() {
+  const r = current, img = r.image;
+  $('#swapImg').textContent = img ? 'Trocar foto' : 'Procurar foto';
+  $('#rHero').classList.toggle('empty', !img);
   if (!img) return;
-  $('#rImg').src = img.url;
   $('#rCredit').textContent = img.credit || '';
-  $('#rCredit').href = img.link || img.url;
+  if (img.link) $('#rCredit').href = img.link; else $('#rCredit').removeAttribute('href');
+  if (img.source === 'own') {
+    $('#rImg').removeAttribute('src');
+    const u = await ownPhotoURL(r);
+    if (current === r && r.image === img) { if (u) $('#rImg').src = u; else $('#rHero').classList.add('empty'); }
+  } else $('#rImg').src = img.url;
 }
-$('#rImg').onerror = () => { $('#rHero').classList.add('hidden'); };
+$('#rImg').onerror = () => { $('#rHero').classList.add('empty'); };
+
+/* Own photos: kept on the phone (IndexedDB) and copied to mise-data/photos so other devices get them */
+function idb() {
+  return new Promise((ok, no) => {
+    const q = indexedDB.open('mise', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('photos');
+    q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+  });
+}
+async function idbGet(k) { const db = await idb(); return new Promise(ok => { const q = db.transaction('photos').objectStore('photos').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); }); }
+async function idbPut(k, v) { const db = await idb(); return new Promise(ok => { const t = db.transaction('photos', 'readwrite'); t.objectStore('photos').put(v, k); t.oncomplete = () => ok(); t.onerror = () => ok(); }); }
+const ownURLs = {};
+async function ownPhotoURL(r) {
+  const path = r.image && r.image.path; if (!path) return null;
+  if (ownURLs[path]) return ownURLs[path];
+  let blob = await idbGet(path);
+  if (!blob) { // taken on another device: fetch it from the private repo
+    const token = localStorage.getItem(TKEY); if (!token) return null;
+    try {
+      const res = await fetch(`https://api.github.com/repos/${REPO}/contents/${path}`, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github.raw' }, cache: 'no-store' });
+      if (!res.ok) return null;
+      blob = await res.blob(); await idbPut(path, blob);
+    } catch { return null; }
+  }
+  return (ownURLs[path] = URL.createObjectURL(blob));
+}
+async function shrinkPhoto(file) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.82));
+}
+async function uploadPhoto(path, blob) {
+  const token = localStorage.getItem(TKEY); if (!token) return;
+  const headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
+  const buf = new Uint8Array(await blob.arrayBuffer()); let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  const res = await fetch(`https://api.github.com/repos/${REPO}/contents/${path}`, { method: 'PUT', headers, body: JSON.stringify({ message: 'Add recipe photo', content: btoa(bin) }) });
+  if (!res.ok) throw new Error(res.status);
+}
+$('#ownImg').onclick = () => $('#ownInput').click();
+$('#ownInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const r = current;
+  try {
+    toast('A preparar a foto...');
+    const blob = await shrinkPhoto(f);
+    const path = `photos/${r.id}-${Date.now()}.jpg`;
+    await idbPut(path, blob);
+    r.image = { source: 'own', path, credit: '' }; r.updatedAt = Date.now();
+    save(); renderHero(); renderList();
+    toast('Foto guardada');
+    uploadPhoto(path, blob).catch(() => toast('A foto ficou só neste telemóvel', true));
+  } catch { toast('Não deu para usar esta foto', true); }
+};
 $('#swapImg').onclick = async () => {
   const r = current;
+  if (!r.image || r.image.source === 'own') { const ok = await findPhoto(r, true); if (!ok) toast('Não encontrei nenhuma foto', true); else toast('Foto encontrada'); return; }
   const list = await photoCandidates(r.title);
   if (list.length < 2) { toast('Não há outras fotos para esta receita', true); return; }
   r.imageIndex = ((r.imageIndex || 0) + 1) % list.length;
