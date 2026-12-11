@@ -140,6 +140,7 @@
     width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 22px; background: var(--ink); color: #fff; font-weight: 600; font-size: 15px;
     display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); transition: transform .3s cubic-bezier(.2,.9,.3,1.2), opacity .3s; opacity: 0; pointer-events: none; }
   .toast.show { transform: translate(-50%, 0); opacity: 1; }
+  svg.i { display: block; flex: none; }
   .toast .ic { width: 20px; height: 20px; border-radius: 10px; background: var(--ok); display: grid; place-items: center; font-size: 12px; flex: none; }
   .toast.err .ic { background: #B3261E; }
   button { transition: transform .12s ease, opacity .12s ease; }
@@ -161,7 +162,7 @@
   <h1>Receitas</h1>
   <input id="search" class="search" type="search" placeholder="Procurar" autocomplete="off">
   <div id="recipes" class="list"></div>
-  <button class="fab" id="addBtn" aria-label="Adicionar receita">+</button>
+  <button class="fab" id="addBtn" aria-label="Adicionar receita"><svg class="i" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </section>
 
 <!-- ADD (paste / upload) -->
@@ -219,9 +220,9 @@
     <div class="control">
       <div>Pessoas / refeições<small id="rBase"></small></div>
       <div class="stepper">
-        <button id="minus" aria-label="Menos">−</button>
+        <button id="minus" aria-label="Menos"><svg class="i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
         <span class="val" id="servings">4</span>
-        <button id="plus" aria-label="Mais">+</button>
+        <button id="plus" aria-label="Mais"><svg class="i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>
     </div>
     <div class="control">
@@ -265,7 +266,7 @@
   </div>
 </section>
 
-<div class="toast" id="toast" role="status" aria-live="polite"><span class="ic">✓</span><span id="toastText"></span></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span class="ic"></span><span id="toastText"></span></div>
 
 <!-- Sync sheet -->
 <div class="sheet-bg hidden" id="syncSheet">
@@ -339,11 +340,14 @@ function save() { localStorage.setItem(KEY, JSON.stringify(recipes)); localStora
 function saveSettings() { localStorage.setItem(SKEY, JSON.stringify(settings)); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 const $ = s => document.querySelector(s);
+const ICON_CHECK = '<svg class="i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const ICON_CHECK_SM = '<svg class="i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const ICON_BANG = '<svg class="i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v7M12 17.5v.5"/></svg>';
 let toastTimer = null;
 function toast(msg, err = false) {
   const t = $('#toast');
   $('#toastText').textContent = msg;
-  t.querySelector('.ic').textContent = err ? '!' : '✓';
+  t.querySelector('.ic').innerHTML = err ? ICON_BANG : ICON_CHECK_SM;
   t.classList.toggle('err', err);
   t.classList.add('show');
   clearTimeout(toastTimer);
@@ -727,7 +731,7 @@ function renderCook() {
       <div class="muted" style="margin:-12px 0 14px;font-size:15px">Para ${servings} ${plural(servings, 'pessoa', 'pessoas')}. Mede tudo e deixa à mão. Toca em cada um quando estiver pronto.</div>
       <div class="card check" style="padding:2px 16px"><ul>${rows.map((r, i) => `
         <li><button data-i="${i}" class="${checked.has(i) ? 'done' : ''}">
-          <span class="box">${checked.has(i) ? '✓' : ''}</span>
+          <span class="box">${checked.has(i) ? ICON_CHECK : ''}</span>
           <span class="txt">${r.q ? `<b>${r.approx ? '≈ ' : ''}${esc(r.q)}</b> ` : ''}${esc(r.name)}</span>
         </button></li>`).join('')}</ul></div>
       <div style="height:16px"></div>
