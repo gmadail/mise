@@ -136,6 +136,19 @@
   .sync-dot.ok { background: var(--ok); }
   .sync-dot.busy { background: #E8B42A; }
   .sync-dot.err { background: #B3261E; }
+  .toast { position: fixed; left: 50%; top: calc(var(--safe-top) + 10px); transform: translate(-50%, -140%); z-index: 50;
+    width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 22px; background: var(--ink); color: #fff; font-weight: 600; font-size: 15px;
+    display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); transition: transform .3s cubic-bezier(.2,.9,.3,1.2), opacity .3s; opacity: 0; pointer-events: none; }
+  .toast.show { transform: translate(-50%, 0); opacity: 1; }
+  .toast .ic { width: 20px; height: 20px; border-radius: 10px; background: var(--ok); display: grid; place-items: center; font-size: 12px; flex: none; }
+  .toast.err .ic { background: #B3261E; }
+  button { transition: transform .12s ease, opacity .12s ease; }
+  button:active { transform: scale(.96); opacity: .8; }
+  .switch:active { transform: none; opacity: 1; }
+  .next { margin: 0 16px 10px; padding: 12px 16px; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--line) inset; max-width: 608px; }
+  .next .nk { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .next .nt { margin-top: 2px; color: var(--ink); opacity: .75; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  @media (min-width: 640px) { .next { margin-left: auto; margin-right: auto; width: calc(100% - 32px); } }
   .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
   .presets .chip { text-align: center; padding: 14px 0; }
 </style>
@@ -245,11 +258,14 @@
   <div class="progress"><i id="cookBar"></i></div>
   <div class="cook-body" id="cookBody"></div>
   <div class="timers" id="timers"></div>
+  <div class="next" id="nextPreview"><div class="nk">A seguir</div><div class="nt" id="nextText"></div></div>
   <div class="cook-nav">
     <button class="btn secondary prev" id="prevStep">Anterior</button>
     <button class="btn" id="nextStep">Seguinte</button>
   </div>
 </section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span class="ic">✓</span><span id="toastText"></span></div>
 
 <!-- Sync sheet -->
 <div class="sheet-bg hidden" id="syncSheet">
@@ -323,6 +339,16 @@ function save() { localStorage.setItem(KEY, JSON.stringify(recipes)); localStora
 function saveSettings() { localStorage.setItem(SKEY, JSON.stringify(settings)); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 const $ = s => document.querySelector(s);
+let toastTimer = null;
+function toast(msg, err = false) {
+  const t = $('#toast');
+  $('#toastText').textContent = msg;
+  t.querySelector('.ic').textContent = err ? '!' : '✓';
+  t.classList.toggle('err', err);
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /* ---------------- Navigation ---------------- */
@@ -567,17 +593,18 @@ $('#fileInput').onchange = async e => {
     const list = Array.isArray(j) ? j : [j];
     const ok = list.filter(r => r && r.title && Array.isArray(r.ingredients) && Array.isArray(r.steps));
     if (ok.length) {
-      ok.forEach(r => recipes.push({ id: uid(), title: r.title, servings: +r.servings || 4, ingredients: r.ingredients, steps: r.steps, updatedAt: Date.now() }));
-      save(); renderList(); show('list');
+      ok.forEach(r => recipes.push({ id: uid(), title: r.title, servings: +r.servings || 4, ingredients: r.ingredients, steps: r.steps, notes: r.notes || [], updatedAt: Date.now() }));
+      save(); renderList(); show('list'); toast(ok.length > 1 ? ok.length + ' receitas adicionadas' : 'Receita adicionada');
       return;
     }
   } catch {}
   $('#pasteBox').value = text;
+  toast('Ficheiro aberto. Revê e carrega em Continuar');
 };
 $('#blankBtn').onclick = () => openEditor({ title: '', servings: 4, ingredients: [], steps: [] }, true);
 $('#parseBtn').onclick = () => {
   const t = $('#pasteBox').value.trim();
-  if (!t) { $('#pasteBox').focus(); return; }
+  if (!t) { $('#pasteBox').focus(); toast('Cola ou escreve uma receita primeiro', true); return; }
   openEditor(parseRecipeText(t), true);
 };
 
@@ -605,12 +632,12 @@ $('#editSave').onclick = () => {
     notes: lines('#fNotes'),
   };
   data.updatedAt = Date.now();
-  if (editingIsNew) { const r = { id: uid(), ...data }; recipes.push(r); save(); openRecipe(r.id); }
-  else { Object.assign(editing, data); save(); openRecipe(editing.id); }
+  if (editingIsNew) { recipes.push({ id: uid(), ...data }); save(); renderList(); show('list'); toast('Receita adicionada'); }
+  else { Object.assign(editing, data); save(); openRecipe(editing.id); toast('Alterações guardadas'); }
 };
 $('#editDelete').onclick = () => {
   if (!confirm('Apagar "' + editing.title + '"? Não dá para desfazer.')) return;
-  recipes = recipes.filter(r => r.id !== editing.id); deleted.push(editing.id); save(); renderList(); show('list');
+  recipes = recipes.filter(r => r.id !== editing.id); deleted.push(editing.id); save(); renderList(); show('list'); toast('Receita apagada');
 };
 
 /* ---------------- Recipe screen ---------------- */
@@ -690,6 +717,7 @@ function renderCook() {
   $('#prevStep').style.visibility = step === 0 ? 'hidden' : 'visible';
   $('#nextStep').textContent = step === total - 1 ? 'Terminar' : 'Seguinte';
   const body = $('#cookBody');
+  $('#nextText').textContent = step === total - 1 ? 'Já está! Este é o último passo.' : current.steps[step];
 
   if (step === 0) {
     const rows = ingredientRows();
@@ -740,8 +768,14 @@ function unlockAudio() {
 function startTimer(sec, label) {
   unlockAudio();
   timers.push({ id: uid(), label, end: Date.now() + sec * 1000, done: false });
+  toast('Timer de ' + fmtDur(sec) + ' a contar');
   renderTimers();
   if (!tick) tick = setInterval(renderTimers, 250);
+}
+function fmtDur(sec) {
+  if (sec >= 3600) { const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60); return h + ' h' + (m ? ' ' + m + ' min' : ''); }
+  if (sec >= 60) return fmtDec(sec / 60) + ' min';
+  return Math.round(sec) + ' s';
 }
 function fmtTime(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -758,7 +792,9 @@ function renderTimers() {
       <button class="x" data-x="${t.id}">${t.done ? 'Parar' : 'Cancelar'}</button>
     </div>`).join('');
   $('#timers').querySelectorAll('[data-x]').forEach(b => b.onclick = () => {
+    const t = timers.find(t => t.id === b.dataset.x);
     timers = timers.filter(t => t.id !== b.dataset.x); renderTimers();
+    toast(t && t.done ? 'Timer parado' : 'Timer cancelado');
   });
   if (ringing) startAlarm(); else stopAlarm();
   if (!timers.length && tick) { clearInterval(tick); tick = null; }
@@ -795,7 +831,7 @@ $('#customGo').onclick = () => {
 const REPO = 'gmadail/mise-data', FILE = 'recipes.json';
 const API = `https://api.github.com/repos/${REPO}/contents/${FILE}`;
 $('#tokenLink').href = 'https://github.com/settings/personal-access-tokens/new?name=Mise&description=Mise%20app%20recipes&target_name=gmadail&expires_in=none&contents=write';
-var syncTimer = null, syncing = false, syncAgain = false;
+var syncTimer = null, syncing = false, syncAgain = false, manualSync = false;
 
 function setSync(state, msg) {
   $('#syncDot').className = 'sync-dot ' + state;
@@ -847,11 +883,14 @@ async function sync() {
       // someone else saved in between: read again and retry
     }
     const t = new Date();
+    if (manualSync) toast('Ligado. Receitas guardadas online');
     setSync('ok', 'Guardado online às ' + t.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) + '.');
   } catch (e) {
-    setSync('err', navigator.onLine === false ? 'Sem internet. Guardo quando voltar.' : e.message);
+    const msg = navigator.onLine === false ? 'Sem internet. Guardo quando voltar.' : e.message;
+    if (manualSync || !$('#syncDot').classList.contains('err')) toast(navigator.onLine === false ? 'Sem internet. Guardo online quando voltar' : 'Não deu para guardar online', true);
+    setSync('err', msg);
   } finally {
-    syncing = false;
+    syncing = false; manualSync = false;
     if (syncAgain) { syncAgain = false; scheduleSync(); }
   }
 }
@@ -861,8 +900,8 @@ $('#syncClose').onclick = () => $('#syncSheet').classList.add('hidden');
 $('#syncSheet').onclick = e => { if (e.target.id === 'syncSheet') $('#syncSheet').classList.add('hidden'); };
 $('#tokenSave').onclick = () => {
   const t = $('#tokenInput').value.trim();
-  if (!t) { localStorage.removeItem(TKEY); setSync('', 'Desligado.'); return; }
-  localStorage.setItem(TKEY, t); sync();
+  if (!t) { localStorage.removeItem(TKEY); setSync('', 'Desligado.'); toast('Desligado'); return; }
+  localStorage.setItem(TKEY, t); manualSync = true; sync();
 };
 window.addEventListener('online', scheduleSync);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleSync(); });
