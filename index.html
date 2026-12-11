@@ -688,7 +688,7 @@ function renderRecipe() {
   $('#swJug').setAttribute('aria-checked', settings.jug);
   $('#modeNote').textContent = modeText();
   $('#rIngredients').innerHTML = ingredientRows().map(r =>
-    `<li><span class="q">${r.approx ? '<span class="approx">≈ </span>' : ''}${esc(r.q)}</span><span>${esc(r.name)}</span></li>`).join('') || '<li class="muted">Sem ingredientes</li>';
+    `<li><span class="q">${esc(r.q)}</span><span>${esc(r.name)}</span></li>`).join('') || '<li class="muted">Sem ingredientes</li>';
   $('#rSteps').innerHTML = ['Preparar os ingredientes: medir e deixar tudo à mão.', ...current.steps].map(s => `<li>${esc(s)}</li>`).join('');
   const notes = current.notes || [];
   $('#rNotesWrap').classList.toggle('hidden', !notes.length);
@@ -751,7 +751,7 @@ function renderCook() {
       <div class="card check" style="padding:2px 16px"><ul>${rows.map((r, i) => `
         <li><button data-i="${i}" class="${checked.has(i) ? 'done' : ''}">
           <span class="box">${checked.has(i) ? ICON_CHECK : ''}</span>
-          <span class="txt">${r.q ? `<b>${r.approx ? '≈ ' : ''}${esc(r.q)}</b> ` : ''}${esc(r.name)}</span>
+          <span class="txt">${r.q ? `<b>${esc(r.q)}</b> ` : ''}${esc(r.name)}</span>
         </button></li>`).join('')}</ul></div>
       <div style="height:16px"></div>
       <div class="timer-btns"><button class="chip plain" id="manualTimer">+ Timer</button></div>`;
