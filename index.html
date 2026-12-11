@@ -246,6 +246,10 @@
   .swipe .recipe-item { position: relative; border-radius: 0; transform: translateX(var(--x, 0px)); transition: transform .28s cubic-bezier(.2,.8,.2,1); touch-action: pan-y; }
   .swipe .recipe-item:active { transform: translateX(var(--x, 0px)); }
   .swipe.dragging .recipe-item { transition: none; }
+  .step-ings { padding: 12px 16px; margin: 0 0 16px; }
+  .step-ings ul { list-style: none; margin: 0; padding: 0; }
+  .step-ings li { padding: 6px 0; font-size: 17px; border-top: 1px solid var(--line); }
+  .step-ings li:first-child { border-top: 0; }
   .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
   .presets .chip { text-align: center; padding: 14px 0; }
 </style>
@@ -351,7 +355,7 @@
 <!-- COOK MODE -->
 <section id="cook" class="hidden">
   <div class="cook-head">
-    <button class="back" id="cookClose" style="color:var(--accent);font-weight:500;padding:10px 0;gap:4px"><svg class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Sair</button>
+    <button class="back" id="cookClose" style="color:var(--accent);font-weight:500;padding:10px 0;gap:4px;display:inline-flex;align-items:center"><svg class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Sair</button>
     <span class="muted" id="cookCount" style="font-size:15px"></span>
   </div>
   <div class="progress"><i id="cookBar"></i></div>
@@ -904,6 +908,17 @@ function findTimes(text) {
   return out;
 }
 
+/* Which ingredients a step talks about, with the amounts for the chosen people and tools */
+const ING_SKIP = new Set(['de','da','do','das','dos','com','sem','e','a','o','em','para','ou','bem','muito','pouco','q','b','qb','medio','media','grande','pequeno','pequena','fresco','fresca','frescos','frescas','cheia','cheias','cheio','mao','maos','dente','dentes','rodela','rodelas','bife','bifes','lata','latas','pacote','embalagem','fatia','fatias','pitada','raspa','sumo','folha','folhas','ramo','molho','picado','picada','picados','ralado','ralada','cortado','cortada','gosto','opcional','natural','inteiro','inteira','tiras','cubos','vermelho','verde','amarelo','branco','preto','extra','virgem','fino','grosso','cozido','cozida','pe','unidade','unidades','cha','sopa','sobremesa','cafe','chavena','copo','g','kg','ml','l']);
+const stem = w => w.replace(/(oes|aes)$/, 'ao').replace(/s$/, '').replace(/e$/, '');
+function ingredientsInStep(text) {
+  // "água da massa" is the cooking water, not the pasta again
+  const words = new Set(norm(text).replace(/agua (de cozer |da |do |das |dos )\w+/g, '').split(/[^a-z0-9]+/).filter(Boolean).map(stem));
+  return ingredientRows().filter(r => {
+    const keys = norm(r.name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !ING_SKIP.has(w) && !/^\d/.test(w)).map(stem);
+    return keys.some(k => words.has(k));
+  });
+}
 function renderCook() {
   const total = current.steps.length + 1;
   $('#cookCount').textContent = `Passo ${step + 1} de ${total}`;
@@ -933,9 +948,12 @@ function renderCook() {
   } else {
     const text = current.steps[step - 1];
     const times = findTimes(text);
+    const used = ingredientsInStep(text);
     body.innerHTML = `
       <div class="cook-label">Passo ${step + 1}</div>
       <div class="cook-text">${esc(text)}</div>
+      ${used.length ? `<div class="card step-ings"><div class="cook-label" style="margin-bottom:4px">Neste passo</div><ul>${used.map(r =>
+        `<li>${r.q ? `<b>${esc(r.q)}</b> ` : ''}${esc(r.name)}</li>`).join('')}</ul></div>` : ''}
       <div class="timer-btns">
         ${times.map((t, i) => `<button class="chip" data-t="${i}">${icon('timer', 18, 2.2)}${esc(t.label)}</button>`).join('')}
         <button class="chip plain" id="manualTimer">${icon('plus', 18, 2.4)}Timer</button>
