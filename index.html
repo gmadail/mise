@@ -579,7 +579,7 @@ function renderList() {
     <button class="card recipe-item" data-id="${r.id}">
       <span class="dot">${esc((r.title[0] || '?').toUpperCase())}</span>
       <span><div class="t">${esc(r.title)}</div>
-      <div class="s">${r.servings} ${plural(r.servings, 'pessoa', 'pessoas')} · ${r.ingredients.length} ingredientes · ${r.steps.length + 1} passos</div></span>
+      <div class="s">${r.ingredients.length} ingredientes · ${r.steps.length + 1} passos</div></span>
     </button>`).join('');
   box.querySelectorAll('[data-id]').forEach(b => b.onclick = () => openRecipe(b.dataset.id));
 }
