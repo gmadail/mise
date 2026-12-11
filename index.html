@@ -187,6 +187,9 @@
   <label class="field" for="fSteps">Passos</label>
   <textarea id="fSteps" class="input" style="min-height:220px" placeholder="Um por linha. Ex.:&#10;Pré-aquecer o forno a 180 ºC.&#10;Bater os ovos com o açúcar.&#10;Levar ao forno 35 minutos."></textarea>
   <div class="hint">Um passo por linha. Se um passo disser um tempo ("10 minutos"), aparece um botão de timer. Não é preciso escrever "preparar os ingredientes" - é sempre o primeiro passo.</div>
+  <label class="field" for="fNotes">Notas (opcional)</label>
+  <textarea id="fNotes" class="input" style="min-height:100px" placeholder="Dicas, como dividir as refeições, valores nutricionais..."></textarea>
+  <div class="hint">Aparecem na receita, mas não entram nos passos.</div>
   <div style="height:28px"></div>
   <button class="btn danger hidden" id="editDelete">Apagar receita</button>
 </section>
@@ -224,6 +227,11 @@
 
   <h2>Passos</h2>
   <ol class="steps" id="rSteps"></ol>
+
+  <div id="rNotesWrap" class="hidden">
+    <h2>Notas</h2>
+    <div class="card" style="padding:12px 16px" id="rNotes"></div>
+  </div>
 
   <div class="sticky-bottom"><button class="btn" id="cookBtn">Começar a cozinhar</button></div>
 </section>
@@ -490,9 +498,15 @@ function modeText() {
 /* ---------------- Pasted text parser ---------------- */
 function parseRecipeText(text) {
   const lines = text.replace(/\r/g, '').split('\n').map(l => l.trim());
-  let title = '', srv = null, ings = [], steps = [], section = null;
-  const isIngHead = l => /^(ingredientes?|ingredients)\b[:\s]*$/i.test(norm(l).replace(/[#*]/g, '').trim());
-  const isStepHead = l => /^(prepara(c|ca)o|modo de prepara(c|ca)o|modo de fazer|instru(c|co)oes|passos|method|directions|instructions|preparation)\b[:\s]*$/i.test(norm(l).replace(/[#*]/g, '').trim());
+  let title = '', srv = null, ings = [], steps = [], notes = [], section = null;
+  const clean = l => norm(l).replace(/[#*]/g, '').trim();
+  // Headings may carry extra words: "Ingredientes (2 refeições)", "Modo de preparação:"
+  const isIngHead = l => l.length < 60 && /^(ingredientes?|ingredients)\b/i.test(clean(l));
+  const isStepHead = l => l.length < 60 && /^(prepara(c|ca)o|modo de prepara(c|ca)o|modo de fazer|instru(c|co)oes|passos|method|directions|instructions|preparation)\b/i.test(clean(l));
+  const isNoteHead = l => l.length < 80 && /^(notas?|dicas?|sugest|observa|informa(c|ca)o nutricional|valores|nutri|divis(a|ao)|conserva|armazena|tips?|notes?)\b/i.test(clean(l));
+  const isNoteLine = l => /\b(kcal|calorias|hidratos|proteinas?|lipidos|gorduras?)\b/i.test(clean(l));
+  // A short line ending in ":" inside the ingredients is a sub-heading ("Para servir:")
+  const isSubHead = l => l.length < 40 && /:$/.test(l) && !/\d/.test(l);
   const srvMatch = l => {
     const m = norm(l).match(/(?:para|serve[s]?|rende|da para|doses?:?|porcoes?:?|pessoas?:?)\s*(\d+)|(\d+)\s*(?:pessoas|doses|porcoes|refeicoes|servings?)/);
     return m ? +(m[1] || m[2]) : null;
@@ -501,14 +515,18 @@ function parseRecipeText(text) {
     const l = raw.replace(/^#+\s*/, '').replace(/\*\*/g, '').trim();
     if (!l) continue;
     if (!title) { title = l; continue; }
+    if (!srv && l.length < 60) { const s = srvMatch(l); if (s) { srv = s; if (!section && !isIngHead(l)) continue; } }
     if (isIngHead(l)) { section = 'ing'; continue; }
     if (isStepHead(l)) { section = 'steps'; continue; }
-    if (!srv && l.length < 60) { const s = srvMatch(l); if (s) { srv = s; if (!section) continue; } }
-    if (section === 'ing') ings.push(l.replace(/^\s*[-•*·–]\s*/, ''));
+    if (isNoteHead(l)) { section = 'notes'; notes.push(l.replace(/^\s*[-•*·–]\s*/, '')); continue; }
+    if (section === 'notes' || isNoteLine(l)) { notes.push(l.replace(/^\s*[-•*·–]\s*/, '')); continue; }
+    if (section === 'ing') { if (!isSubHead(l)) ings.push(l.replace(/^\s*[-•*·–]\s*/, '')); }
     else if (section === 'steps') steps.push(l);
     else {
       // No headings yet: guess by shape
-      const looksIng = /^[-•*·–]?\s*(\d|[½¼¾⅓⅔⅛])/.test(l) && l.length < 80 && !/^\d+[.)]\s/.test(l) || /q\.?\s?b\.?$/i.test(l);
+      // Short lines without a final full stop ("Salsa fresca") are ingredients too
+      const looksIng = /^[-•*·–]?\s*(\d|[½¼¾⅓⅔⅛])/.test(l) && l.length < 80 && !/^\d+[.)]\s/.test(l) || /q\.?\s?b\.?$/i.test(l)
+        || (!steps.length && l.length < 40 && !/[.!?]$/.test(l) && !/^\d+[.)]\s/.test(l));
       if (looksIng) ings.push(l.replace(/^\s*[-•*·–]\s*/, '')); else steps.push(l);
     }
   }
@@ -517,7 +535,7 @@ function parseRecipeText(text) {
   if (steps.length === 1 && steps[0].length > 200) steps = steps[0].split(/(?<=\.)\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/);
   // Drop a leading "prepare the ingredients" step - it's always added automatically
   if (steps[0] && /^(preparar|separar|reunir)\s+(todos\s+)?os\s+ingredientes/i.test(steps[0])) steps.shift();
-  return { title, servings: srv || 4, ingredients: ings, steps };
+  return { title, servings: srv || 4, ingredients: ings, steps, notes };
 }
 
 /* ---------------- List screen ---------------- */
@@ -572,6 +590,7 @@ function openEditor(r, isNew) {
   $('#fServings').value = r.servings || 4;
   $('#fIngredients').value = (r.ingredients || []).join('\n');
   $('#fSteps').value = (r.steps || []).join('\n');
+  $('#fNotes').value = (r.notes || []).join('\n');
   $('#editDelete').classList.toggle('hidden', isNew);
   show('edit');
 }
@@ -583,6 +602,7 @@ $('#editSave').onclick = () => {
     servings: Math.max(1, parseInt($('#fServings').value) || 4),
     ingredients: lines('#fIngredients'),
     steps: lines('#fSteps').map(s => s.replace(/^\d+\s*[.)]\s*/, '')),
+    notes: lines('#fNotes'),
   };
   data.updatedAt = Date.now();
   if (editingIsNew) { const r = { id: uid(), ...data }; recipes.push(r); save(); openRecipe(r.id); }
@@ -620,6 +640,9 @@ function renderRecipe() {
   $('#rIngredients').innerHTML = ingredientRows().map(r =>
     `<li><span class="q">${r.approx ? '<span class="approx">≈ </span>' : ''}${esc(r.q)}</span><span>${esc(r.name)}</span></li>`).join('') || '<li class="muted">Sem ingredientes</li>';
   $('#rSteps').innerHTML = ['Preparar os ingredientes: medir e deixar tudo à mão.', ...current.steps].map(s => `<li>${esc(s)}</li>`).join('');
+  const notes = current.notes || [];
+  $('#rNotesWrap').classList.toggle('hidden', !notes.length);
+  $('#rNotes').innerHTML = notes.map(n => `<p style="margin:6px 0">${esc(n)}</p>`).join('');
 }
 $('#minus').onclick = () => { if (servings > 1) { servings--; renderRecipe(); } };
 $('#plus').onclick = () => { servings++; renderRecipe(); };
