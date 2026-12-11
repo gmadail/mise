@@ -132,6 +132,10 @@
   .sheet-bg { position: fixed; inset: 0; background: rgba(43,33,28,.35); z-index: 20; display: flex; align-items: flex-end; }
   .sheet { width: 100%; background: var(--bg); border-radius: 20px 20px 0 0; padding: 20px 16px calc(var(--safe-bottom) + 16px); }
   .sheet h3 { margin: 0 0 14px; font-size: 20px; }
+  .sync-dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; background: #C9C2B8; margin-right: 6px; vertical-align: 1px; }
+  .sync-dot.ok { background: var(--ok); }
+  .sync-dot.busy { background: #E8B42A; }
+  .sync-dot.err { background: #B3261E; }
   .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
   .presets .chip { text-align: center; padding: 14px 0; }
 </style>
@@ -140,7 +144,7 @@
 
 <!-- LIST -->
 <section id="list" class="screen">
-  <div class="topbar"><span></span></div>
+  <div class="topbar"><span></span><button class="link" id="syncBtn"><span id="syncDot" class="sync-dot"></span>Guardar online</button></div>
   <h1>Receitas</h1>
   <input id="search" class="search" type="search" placeholder="Procurar" autocomplete="off">
   <div id="recipes" class="list"></div>
@@ -239,6 +243,23 @@
   </div>
 </section>
 
+<!-- Sync sheet -->
+<div class="sheet-bg hidden" id="syncSheet">
+  <div class="sheet">
+    <h3>Guardar online</h3>
+    <div class="hint" style="margin:0 0 12px">As receitas ficam guardadas no repositório privado "mise-data" do teu GitHub. Só precisas de fazer isto uma vez neste telemóvel.</div>
+    <a class="btn secondary" id="tokenLink" target="_blank" rel="noopener" style="text-decoration:none">1. Criar a chave no GitHub</a>
+    <div class="hint">Em "Repository access" escolhe só "mise-data". Em "Permissions", põe "Contents" em "Read and write". Depois carrega em "Generate token" e copia a chave.</div>
+    <label class="field" for="tokenInput">2. Cola aqui a chave</label>
+    <input id="tokenInput" class="input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_...">
+    <div class="hint" id="syncStatus"></div>
+    <div style="height:12px"></div>
+    <button class="btn" id="tokenSave">Ligar e guardar</button>
+    <div style="height:8px"></div>
+    <button class="btn ghost" id="syncClose">Fechar</button>
+  </div>
+</div>
+
 <!-- Manual timer sheet -->
 <div class="sheet-bg hidden" id="sheet">
   <div class="sheet">
@@ -259,6 +280,8 @@ const KEY = 'receitas.v1';
 const SKEY = 'receitas.settings.v1';
 let recipes = load(KEY, null);
 let settings = load(SKEY, { scale: true, jug: true });
+const DKEY = 'receitas.deleted.v1', TKEY = 'mise.token.v1';
+let deleted = load(DKEY, []); // ids of deleted recipes, so a delete also reaches the online copy
 
 if (!recipes) {
   recipes = [{
@@ -288,7 +311,7 @@ if (!recipes) {
 }
 
 function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }
-function save() { localStorage.setItem(KEY, JSON.stringify(recipes)); }
+function save() { localStorage.setItem(KEY, JSON.stringify(recipes)); localStorage.setItem(DKEY, JSON.stringify(deleted)); scheduleSync(); }
 function saveSettings() { localStorage.setItem(SKEY, JSON.stringify(settings)); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 const $ = s => document.querySelector(s);
@@ -526,7 +549,7 @@ $('#fileInput').onchange = async e => {
     const list = Array.isArray(j) ? j : [j];
     const ok = list.filter(r => r && r.title && Array.isArray(r.ingredients) && Array.isArray(r.steps));
     if (ok.length) {
-      ok.forEach(r => recipes.push({ id: uid(), title: r.title, servings: +r.servings || 4, ingredients: r.ingredients, steps: r.steps }));
+      ok.forEach(r => recipes.push({ id: uid(), title: r.title, servings: +r.servings || 4, ingredients: r.ingredients, steps: r.steps, updatedAt: Date.now() }));
       save(); renderList(); show('list');
       return;
     }
@@ -561,12 +584,13 @@ $('#editSave').onclick = () => {
     ingredients: lines('#fIngredients'),
     steps: lines('#fSteps').map(s => s.replace(/^\d+\s*[.)]\s*/, '')),
   };
+  data.updatedAt = Date.now();
   if (editingIsNew) { const r = { id: uid(), ...data }; recipes.push(r); save(); openRecipe(r.id); }
   else { Object.assign(editing, data); save(); openRecipe(editing.id); }
 };
 $('#editDelete').onclick = () => {
   if (!confirm('Apagar "' + editing.title + '"? Não dá para desfazer.')) return;
-  recipes = recipes.filter(r => r.id !== editing.id); save(); renderList(); show('list');
+  recipes = recipes.filter(r => r.id !== editing.id); deleted.push(editing.id); save(); renderList(); show('list');
 };
 
 /* ---------------- Recipe screen ---------------- */
@@ -744,8 +768,85 @@ $('#customGo').onclick = () => {
   closeSheet(); startTimer(m * 60, `Timer · ${fmtDec(m)} min`);
 };
 
+/* ---------------- Online copy (private GitHub repo) ---------------- */
+const REPO = 'gmadail/mise-data', FILE = 'recipes.json';
+const API = `https://api.github.com/repos/${REPO}/contents/${FILE}`;
+$('#tokenLink').href = 'https://github.com/settings/personal-access-tokens/new?name=Mise&description=Mise%20app%20recipes&target_name=gmadail&expires_in=none&contents=write';
+var syncTimer = null, syncing = false, syncAgain = false;
+
+function setSync(state, msg) {
+  $('#syncDot').className = 'sync-dot ' + state;
+  if (msg !== undefined) $('#syncStatus').textContent = msg;
+}
+function b64encode(str) { const b = new TextEncoder().encode(str); let s = ''; b.forEach(c => s += String.fromCharCode(c)); return btoa(s); }
+function b64decode(b64) { const s = atob(b64.replace(/\n/g, '')); return new TextDecoder().decode(Uint8Array.from(s, c => c.charCodeAt(0))); }
+
+function scheduleSync() { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 800); }
+
+async function sync() {
+  const token = localStorage.getItem(TKEY);
+  if (!token) { setSync('', 'Ainda não está ligado.'); return; }
+  if (syncing) { syncAgain = true; return; }
+  syncing = true; setSync('busy', 'A guardar...');
+  const headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await fetch(API + '?t=' + Date.now(), { headers, cache: 'no-store' });
+      if (res.status === 401 || res.status === 403) throw new Error('A chave não é válida ou não tem acesso ao "mise-data".');
+      if (!res.ok && res.status !== 404) throw new Error('O GitHub respondeu com erro ' + res.status + '.');
+      let remote = { recipes: [], deleted: [] }, sha;
+      if (res.ok) { const j = await res.json(); sha = j.sha; try { remote = JSON.parse(b64decode(j.content)); } catch {} }
+
+      // Merge: union of deletes; for each recipe keep the most recently changed copy
+      const del = new Set([...(remote.deleted || []), ...deleted]);
+      const byId = new Map();
+      for (const r of [...(remote.recipes || []), ...recipes]) {
+        if (del.has(r.id)) continue;
+        const prev = byId.get(r.id);
+        if (!prev || (r.updatedAt || 0) >= (prev.updatedAt || 0)) byId.set(r.id, r);
+      }
+      const merged = [...byId.values()].sort((a, b) => a.title.localeCompare(b.title, 'pt'));
+      const out = { recipes: merged, deleted: [...del] };
+      const body = JSON.stringify(out, null, 2) + '\n';
+
+      // Update this phone
+      recipes = merged; deleted = out.deleted;
+      localStorage.setItem(KEY, JSON.stringify(recipes)); localStorage.setItem(DKEY, JSON.stringify(deleted));
+      if (!$('#list').classList.contains('hidden')) renderList();
+
+      if (res.ok && JSON.stringify(remote) === JSON.stringify(out)) break; // nothing new to send
+      const put = await fetch(API, {
+        method: 'PUT', headers,
+        body: JSON.stringify({ message: 'Update recipes', content: b64encode(body), ...(sha ? { sha } : {}) })
+      });
+      if (put.ok) break;
+      if (put.status !== 409 && put.status !== 422) throw new Error('Não deu para guardar (erro ' + put.status + ').');
+      // someone else saved in between: read again and retry
+    }
+    const t = new Date();
+    setSync('ok', 'Guardado online às ' + t.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) + '.');
+  } catch (e) {
+    setSync('err', navigator.onLine === false ? 'Sem internet. Guardo quando voltar.' : e.message);
+  } finally {
+    syncing = false;
+    if (syncAgain) { syncAgain = false; scheduleSync(); }
+  }
+}
+
+$('#syncBtn').onclick = () => { $('#tokenInput').value = localStorage.getItem(TKEY) || ''; $('#syncSheet').classList.remove('hidden'); };
+$('#syncClose').onclick = () => $('#syncSheet').classList.add('hidden');
+$('#syncSheet').onclick = e => { if (e.target.id === 'syncSheet') $('#syncSheet').classList.add('hidden'); };
+$('#tokenSave').onclick = () => {
+  const t = $('#tokenInput').value.trim();
+  if (!t) { localStorage.removeItem(TKEY); setSync('', 'Desligado.'); return; }
+  localStorage.setItem(TKEY, t); sync();
+};
+window.addEventListener('online', scheduleSync);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleSync(); });
+
 /* ---------------- Start ---------------- */
 renderList();
+sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 </script>
 </body>
