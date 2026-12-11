@@ -160,6 +160,27 @@
   .hero.empty img, .hero.empty .credit { display: none; }
   .hero.empty { aspect-ratio: 16 / 6; }
   .hero .swap { padding: 8px 12px; border-radius: 18px; background: rgba(255,255,255,.92); color: var(--ink); font-size: 14px; font-weight: 600; }
+  /* Transitions */
+  @keyframes inFwd { from { opacity: 0; transform: translateX(28px); } }
+  @keyframes inBack { from { opacity: 0; transform: translateX(-28px); } }
+  @keyframes inUp { from { transform: translateY(100%); } }
+  @keyframes outDown { to { transform: translateY(100%); } }
+  @keyframes pop { 0% { transform: scale(.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } }
+  .enter-fwd { animation: inFwd .32s cubic-bezier(.2,.8,.2,1); }
+  .enter-back { animation: inBack .32s cubic-bezier(.2,.8,.2,1); }
+  #cook.enter { animation: inUp .38s cubic-bezier(.2,.85,.2,1); }
+  #cook.leave { animation: outDown .28s cubic-bezier(.4,0,.8,.4) forwards; }
+  .step-fwd { animation: inFwd .28s cubic-bezier(.2,.8,.2,1); }
+  .step-back { animation: inBack .28s cubic-bezier(.2,.8,.2,1); }
+  .check .just .box { animation: pop .28s ease-out; }
+  .sheet-bg { opacity: 0; transition: opacity .25s ease; }
+  .sheet-bg.open { opacity: 1; }
+  .sheet-bg .sheet { transform: translateY(100%); transition: transform .36s cubic-bezier(.2,.85,.2,1); }
+  .sheet-bg.open .sheet { transform: none; }
+  #rImg { opacity: 0; transition: opacity .35s ease; }
+  #rImg.loaded { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
   .presets .chip { text-align: center; padding: 14px 0; }
 </style>
@@ -380,9 +401,19 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 /* ---------------- Navigation ---------------- */
 let current = null;     // recipe being viewed
 let servings = 4;       // chosen servings for current recipe
+const DEPTH = { list: 0, add: 1, recipe: 1, edit: 2 };
+let shown = 'list';
 function show(id) {
+  const dir = DEPTH[id] >= DEPTH[shown] ? 'enter-fwd' : 'enter-back';
   for (const s of ['list', 'add', 'edit', 'recipe']) $('#' + s).classList.toggle('hidden', s !== id);
+  if (id !== shown) animateIn($('#' + id), dir);
+  shown = id;
   window.scrollTo(0, 0);
+}
+function animateIn(el, cls) {
+  el.classList.remove('enter-fwd', 'enter-back', 'step-fwd', 'step-back');
+  void el.offsetWidth; // restart the animation
+  el.classList.add(cls);
 }
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { if (b.dataset.go === 'list') renderList(); show(b.dataset.go); });
 
@@ -706,17 +737,18 @@ $('#swJug').onclick = () => { settings.jug = !settings.jug; saveSettings(); rend
 $('#editBtn').onclick = () => openEditor(current, false);
 
 /* ---------------- Cook mode ---------------- */
-let step = 0, checked = new Set(), wakeLock = null;
+let step = 0, checked = new Set(), wakeLock = null, stepDir = 0, justChecked = -1;
 $('#cookBtn').onclick = async () => {
-  step = 0; checked = new Set();
-  $('#cook').classList.remove('hidden');
+  step = 0; checked = new Set(); stepDir = 0;
+  const c = $('#cook'); c.classList.remove('hidden', 'leave'); animateIn(c, 'enter');
   renderCook();
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
 };
 $('#cookClose').onclick = () => {
   if (timers.some(t => !t.done) && !confirm('Há timers a correr. Sair na mesma?')) return;
   timers = []; renderTimers(); stopAlarm();
-  $('#cook').classList.add('hidden');
+  const c = $('#cook'); c.classList.remove('enter'); c.classList.add('leave');
+  setTimeout(() => { c.classList.add('hidden'); c.classList.remove('leave'); }, 280);
   wakeLock?.release?.(); wakeLock = null;
 };
 document.addEventListener('visibilitychange', async () => {
@@ -754,14 +786,15 @@ function renderCook() {
       <div class="cook-text">Preparar os ingredientes</div>
       <div class="muted" style="margin:-12px 0 14px;font-size:15px">Para ${servings} ${plural(servings, 'pessoa', 'pessoas')}. Mede tudo e deixa à mão. Toca em cada um quando estiver pronto.</div>
       <div class="card check" style="padding:2px 16px"><ul>${rows.map((r, i) => `
-        <li><button data-i="${i}" class="${checked.has(i) ? 'done' : ''}">
+        <li><button data-i="${i}" class="${checked.has(i) ? 'done' : ''}${i === justChecked ? ' just' : ''}">
           <span class="box">${checked.has(i) ? ICON_CHECK : ''}</span>
           <span class="txt">${r.q ? `<b>${esc(r.q)}</b> ` : ''}${esc(r.name)}</span>
         </button></li>`).join('')}</ul></div>
       <div style="height:16px"></div>
       <div class="timer-btns"><button class="chip plain" id="manualTimer">+ Timer</button></div>`;
     body.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
-      const i = +b.dataset.i; checked.has(i) ? checked.delete(i) : checked.add(i); renderCook();
+      const i = +b.dataset.i; checked.has(i) ? checked.delete(i) : checked.add(i);
+      justChecked = checked.has(i) ? i : -1; stepDir = 0; const top = $('#cookBody').scrollTop; renderCook(); $('#cookBody').scrollTop = top;
     });
   } else {
     const text = current.steps[step - 1];
@@ -780,10 +813,12 @@ function renderCook() {
   }
   $('#manualTimer').onclick = openSheet;
   body.scrollTop = 0;
+  if (stepDir) animateIn(body, stepDir > 0 ? 'step-fwd' : 'step-back');
+  justChecked = -1;
 }
-$('#prevStep').onclick = () => { if (step > 0) { step--; renderCook(); } };
+$('#prevStep').onclick = () => { if (step > 0) { step--; stepDir = -1; renderCook(); } };
 $('#nextStep').onclick = () => {
-  if (step < current.steps.length) { step++; renderCook(); }
+  if (step < current.steps.length) { step++; stepDir = 1; renderCook(); }
   else $('#cookClose').click();
 };
 
@@ -845,8 +880,10 @@ function stopAlarm() { clearInterval(alarm); alarm = null; }
 const PRESETS = [1, 3, 5, 10, 15, 20, 30, 45];
 $('#presets').innerHTML = PRESETS.map(m => `<button class="chip" data-m="${m}">${m} min</button>`).join('');
 $('#presets').querySelectorAll('[data-m]').forEach(b => b.onclick = () => { closeSheet(); startTimer(+b.dataset.m * 60, `Timer · ${b.dataset.m} min`); });
-function openSheet() { $('#customMin').value = ''; $('#sheet').classList.remove('hidden'); }
-function closeSheet() { $('#sheet').classList.add('hidden'); }
+function openSheetEl(el) { el.classList.remove('hidden'); void el.offsetWidth; el.classList.add('open'); }
+function closeSheetEl(el) { el.classList.remove('open'); setTimeout(() => { if (!el.classList.contains('open')) el.classList.add('hidden'); }, 360); }
+function openSheet() { $('#customMin').value = ''; openSheetEl($('#sheet')); }
+function closeSheet() { closeSheetEl($('#sheet')); }
 $('#sheetClose').onclick = closeSheet;
 $('#sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
 $('#customGo').onclick = () => {
@@ -923,9 +960,9 @@ async function sync() {
   }
 }
 
-$('#syncBtn').onclick = () => { $('#tokenInput').value = localStorage.getItem(TKEY) || ''; $('#unsplashInput').value = localStorage.getItem(UKEY) || ''; $('#syncSheet').classList.remove('hidden'); };
-$('#syncClose').onclick = () => $('#syncSheet').classList.add('hidden');
-$('#syncSheet').onclick = e => { if (e.target.id === 'syncSheet') $('#syncSheet').classList.add('hidden'); };
+$('#syncBtn').onclick = () => { $('#tokenInput').value = localStorage.getItem(TKEY) || ''; $('#unsplashInput').value = localStorage.getItem(UKEY) || ''; openSheetEl($('#syncSheet')); };
+$('#syncClose').onclick = () => closeSheetEl($('#syncSheet'));
+$('#syncSheet').onclick = e => { if (e.target.id === 'syncSheet') closeSheetEl($('#syncSheet')); };
 $('#tokenSave').onclick = () => {
   const t = $('#tokenInput').value.trim();
   if (!t) { localStorage.removeItem(TKEY); setSync('', 'Desligado.'); toast('Desligado'); return; }
@@ -1022,12 +1059,13 @@ async function renderHero() {
   $('#rCredit').textContent = img.credit || '';
   if (img.link) $('#rCredit').href = img.link; else $('#rCredit').removeAttribute('href');
   if (img.source === 'own') {
-    $('#rImg').removeAttribute('src');
+    $('#rImg').classList.remove('loaded'); $('#rImg').removeAttribute('src');
     const u = await ownPhotoURL(r);
     if (current === r && r.image === img) { if (u) $('#rImg').src = u; else $('#rHero').classList.add('empty'); }
-  } else $('#rImg').src = img.url;
+  } else if ($('#rImg').getAttribute('src') !== img.url) { $('#rImg').classList.remove('loaded'); $('#rImg').src = img.url; }
 }
 $('#rImg').onerror = () => { $('#rHero').classList.add('empty'); };
+$('#rImg').onload = () => $('#rImg').classList.add('loaded');
 
 /* Own photos: kept on the phone (IndexedDB) and copied to mise-data/photos so other devices get them */
 function idb() {
