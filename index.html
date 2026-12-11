@@ -979,12 +979,14 @@ async function photoCandidates(title) {
   if (photoCache[title]) return photoCache[title];
   const words = title.toLowerCase().split(/\s+/).filter(w => w && !STOP.has(w));
   const queries = [...new Set([title, words.join(' '), words.slice(0, 2).join(' '), words[0]].filter(Boolean))];
+  // Free sources are not food-only: never cut the name down to one word there ("bolo" finds a B-18 Bolo plane)
+  const freeQueries = queries.filter(q => words.length < 2 || q.split(' ').length >= 2);
   const out = [], seen = new Set();
   const add = list => list.forEach(p => { if (!seen.has(p.url)) { seen.add(p.url); out.push(p); } });
   for (const q of queries) { add(await unsplashSearch(q + ' comida')); if (out.length >= 5) break; }
   // Free options: Wikimedia (fast, good dish photos), then Openverse
-  if (out.length < 5) for (const q of queries) { add(await wikimediaSearch(q)); if (out.length >= 5) break; }
-  if (out.length < 5) for (const q of queries) { add(await openverseSearch(q)); if (out.length >= 8) break; }
+  if (out.length < 5) for (const q of freeQueries) { add(await wikimediaSearch(q)); if (out.length >= 5) break; }
+  if (out.length < 5) for (const q of freeQueries) { add(await openverseSearch(q)); if (out.length >= 8) break; }
   return (photoCache[title] = out);
 }
 function usePhoto(r, p) {
