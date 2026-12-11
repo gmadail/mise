@@ -909,7 +909,19 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ---------------- Start ---------------- */
 renderList();
 sync();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  // When a new version is installed, reload once so it shows straight away
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;
+    if (!$('#cook').classList.contains('hidden') || !$('#edit').classList.contains('hidden')) return; // never interrupt cooking or editing
+    reloaded = true; location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update(); });
+  });
+}
 </script>
 </body>
 </html>
