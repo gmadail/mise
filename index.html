@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Mise">
+<meta name="theme-color" content="#FAFAF5">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Mise</title>
+<style>
+  :root {
+    --bg: #FAFAF5;
+    --card: #FFFFFF;
+    --ink: #2A1F17;
+    --muted: #857A70;
+    --line: #ECEAE0;
+    --accent: #E8692A;
+    --accent-soft: #D7F0E2;
+    --ok: #3E9B6A;
+    --ok-soft: #D7F0E2;
+    --radius: 20px;
+    --round: "SF Pro Rounded", ui-rounded, "Avenir Next", system-ui, sans-serif;
+    --safe-top: env(safe-area-inset-top);
+    --safe-bottom: env(safe-area-inset-bottom);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+  }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
+  input, textarea { font: inherit; color: inherit; }
+  .hidden { display: none !important; }
+
+  .screen { padding: calc(var(--safe-top) + 12px) 16px calc(var(--safe-bottom) + 100px); max-width: 640px; margin: 0 auto; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-bottom: 4px; }
+  .topbar .back { color: var(--accent); font-weight: 500; padding: 10px 8px 10px 0; display: flex; align-items: center; gap: 2px; }
+  .topbar .link { color: var(--accent); font-weight: 500; padding: 10px 0 10px 8px; }
+  h1 { font-family: var(--round); font-weight: 600; font-size: 34px; line-height: 1.1; margin: 4px 0 16px; letter-spacing: -0.01em; }
+  h2 { font-family: var(--round); font-weight: 600; font-size: 22px; margin: 28px 0 10px; }
+  .muted { color: var(--muted); }
+
+  .search { width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); margin-bottom: 14px; outline: none; }
+  .search:focus { border-color: var(--accent); }
+
+  .card { background: var(--card); border-radius: var(--radius); box-shadow: 0 1px 0 var(--line); }
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .recipe-item { display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-align: left; width: 100%; }
+  .recipe-item .dot { width: 44px; height: 44px; border-radius: 50%; font-family: var(--round); background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 600; font-size: 18px; flex: none; }
+  .recipe-item .t { font-family: var(--round); font-weight: 500; font-size: 18px; }
+  .recipe-item .s { font-size: 14px; color: var(--muted); }
+  .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
+
+  .fab { position: fixed; right: 20px; bottom: calc(var(--safe-bottom) + 20px); width: 60px; height: 60px; border-radius: 30px; background: var(--accent); color: #fff; font-size: 32px; line-height: 1; box-shadow: 0 6px 20px rgba(232,105,42,.35); display: grid; place-items: center; }
+
+  .btn { display: block; width: 100%; padding: 15px; border-radius: 26px; background: var(--accent); color: #fff; font-weight: 600; text-align: center; }
+  .btn.secondary { background: var(--accent-soft); color: var(--accent); }
+  .btn.ghost { background: transparent; color: var(--accent); }
+  .btn.danger { background: transparent; color: #B3261E; }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+
+  label.field { display: block; font-size: 14px; font-weight: 600; color: var(--muted); margin: 18px 0 6px; }
+  .input, textarea.input { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); outline: none; resize: vertical; }
+  .input:focus { border-color: var(--accent); }
+  textarea.input { min-height: 140px; line-height: 1.45; }
+  .hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+  /* Recipe view */
+  .controls { padding: 6px 16px; }
+  .control { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 12px; }
+  .control + .control { border-top: 1px solid var(--line); }
+  .stepper { display: flex; align-items: center; gap: 4px; }
+  .stepper button { width: 38px; height: 38px; border-radius: 19px; background: var(--accent-soft); color: var(--accent); font-size: 22px; font-weight: 600; display: grid; place-items: center; }
+  .stepper .val { min-width: 36px; text-align: center; font-family: var(--round); font-weight: 600; font-size: 20px; }
+  .switch { position: relative; width: 51px; height: 31px; border-radius: 16px; background: #E5DDD5; transition: background .2s; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); transition: transform .2s; }
+  .switch.on { background: var(--ok); }
+  .switch.on::after { transform: translateX(20px); }
+  .control small { display: block; color: var(--muted); font-size: 13px; }
+
+  .ing { padding: 4px 16px; }
+  .ing li { list-style: none; display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+  .ing li:first-child { border-top: 0; }
+  .ing .q { font-weight: 600; width: 118px; flex: none; }
+  .ing ul { margin: 0; padding: 0; }
+  .approx { color: var(--muted); font-weight: 400; }
+  .steps { padding: 0; margin: 0; counter-reset: s; }
+  .steps li { list-style: none; position: relative; padding: 0 0 18px 42px; counter-increment: s; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 28px; height: 28px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 15px; display: grid; place-items: center; }
+  .note { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .sticky-bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(var(--safe-bottom) + 12px); background: linear-gradient(transparent, var(--bg) 30%); }
+  .sticky-bottom .btn { max-width: 608px; margin: 0 auto; }
+
+  /* Cook mode */
+  #cook { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; padding: calc(var(--safe-top) + 8px) 0 0; z-index: 10; }
+  .cook-head { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; min-height: 44px; }
+  .progress { height: 4px; background: var(--line); margin: 8px 16px 0; border-radius: 2px; overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--accent); transition: width .25s; }
+  .cook-body { flex: 1; overflow-y: auto; padding: 22px 20px 20px; max-width: 640px; width: 100%; margin: 0 auto; }
+  .cook-label { font-size: 14px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .06em; }
+  .cook-text { font-family: var(--round); font-size: 26px; line-height: 1.35; font-weight: 500; margin: 10px 0 22px; letter-spacing: -0.01em; }
+  .check li { list-style: none; }
+  .check ul { margin: 0; padding: 0; }
+  .check button { display: flex; width: 100%; gap: 14px; align-items: center; text-align: left; padding: 13px 0; border-top: 1px solid var(--line); font-size: 19px; }
+  .check li:first-child button { border-top: 0; }
+  .check .box { width: 28px; height: 28px; border-radius: 8px; border: 2px solid #D6CBC0; flex: none; display: grid; place-items: center; color: #fff; font-size: 17px; }
+  .check .done .box { background: var(--ok); border-color: var(--ok); }
+  .check .done .txt { color: var(--muted); text-decoration: line-through; }
+  .check .txt b { font-weight: 700; }
+  .timer-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+  .chip { padding: 12px 16px; border-radius: 24px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 17px; }
+  .chip.plain { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line) inset; }
+  .timers { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 10px; max-width: 640px; width: 100%; margin: 0 auto; }
+  .timer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 14px; background: var(--ink); color: #fff; }
+  .timer .tt { font-size: 14px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .timer .tv { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .timer .x { padding: 8px 4px 8px 12px; opacity: .8; font-size: 15px; white-space: nowrap; }
+  .timer.ring { background: var(--accent); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { transform: scale(1.02); } }
+  .cook-nav { display: flex; gap: 10px; padding: 10px 16px calc(var(--safe-bottom) + 12px); border-top: 1px solid var(--line); background: var(--bg); max-width: 640px; width: 100%; margin: 0 auto; }
+  .cook-nav .btn { padding: 17px; }
+  .cook-nav .prev { flex: 0 0 34%; }
+
+  /* Sheet for manual timer */
+  .sheet-bg { position: fixed; inset: 0; background: rgba(43,33,28,.35); z-index: 20; display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--bg); border-radius: 20px 20px 0 0; padding: 20px 16px calc(var(--safe-bottom) + 16px); }
+  .sheet h3 { margin: 0 0 14px; font-size: 20px; }
+  .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  .presets .chip { text-align: center; padding: 14px 0; }
+</style>
+</head>
+<body>
+
+<!-- LIST -->
+<section id="list" class="screen">
+  <div class="topbar"><span></span></div>
+  <h1>Receitas</h1>
+  <input id="search" class="search" type="search" placeholder="Procurar" autocomplete="off">
+  <div id="recipes" class="list"></div>
+  <button class="fab" id="addBtn" aria-label="Adicionar receita">+</button>
+</section>
+
+<!-- ADD (paste / upload) -->
+<section id="add" class="screen hidden">
+  <div class="topbar">
+    <button class="back" data-go="list">‹ Receitas</button>
+  </div>
+  <h1>Nova receita</h1>
+  <label class="field" for="pasteBox">Cola aqui a receita</label>
+  <textarea id="pasteBox" class="input" style="min-height:260px" placeholder="Bolo de iogurte&#10;Para 8 pessoas&#10;&#10;Ingredientes&#10;1 iogurte natural&#10;2 chávenas de farinha&#10;...&#10;&#10;Preparação&#10;1. Pré-aquecer o forno a 180 ºC.&#10;2. ..."></textarea>
+  <div class="hint">Pode vir de um site, de uma nota ou de uma mensagem. A app separa o título, os ingredientes e os passos.</div>
+  <div style="height:16px"></div>
+  <div class="row">
+    <button class="btn secondary" id="fileBtn">Abrir ficheiro</button>
+    <button class="btn secondary" id="blankBtn">Escrever à mão</button>
+  </div>
+  <input id="fileInput" type="file" accept=".txt,.md,.json,text/plain,application/json" class="hidden">
+  <div style="height:10px"></div>
+  <button class="btn" id="parseBtn">Continuar</button>
+</section>
+
+<!-- EDIT -->
+<section id="edit" class="screen hidden">
+  <div class="topbar">
+    <button class="back" id="editCancel">‹ Cancelar</button>
+    <button class="link" id="editSave" style="font-weight:700">Guardar</button>
+  </div>
+  <h1 id="editHeading">Rever receita</h1>
+  <label class="field" for="fTitle">Nome</label>
+  <input id="fTitle" class="input" placeholder="Ex.: Bolo de iogurte">
+  <label class="field" for="fServings">Receita original dá para quantas pessoas / refeições?</label>
+  <input id="fServings" class="input" type="number" inputmode="numeric" min="1" value="4">
+  <label class="field" for="fIngredients">Ingredientes</label>
+  <textarea id="fIngredients" class="input" style="min-height:200px" placeholder="Um por linha. Ex.:&#10;250 g de farinha&#10;2 ovos&#10;1 chávena de leite"></textarea>
+  <div class="hint">Um por linha, com a quantidade primeiro: "200 g de açúcar", "2 colheres de sopa de azeite", "3 ovos".</div>
+  <label class="field" for="fSteps">Passos</label>
+  <textarea id="fSteps" class="input" style="min-height:220px" placeholder="Um por linha. Ex.:&#10;Pré-aquecer o forno a 180 ºC.&#10;Bater os ovos com o açúcar.&#10;Levar ao forno 35 minutos."></textarea>
+  <div class="hint">Um passo por linha. Se um passo disser um tempo ("10 minutos"), aparece um botão de timer. Não é preciso escrever "preparar os ingredientes" - é sempre o primeiro passo.</div>
+  <div style="height:28px"></div>
+  <button class="btn danger hidden" id="editDelete">Apagar receita</button>
+</section>
+
+<!-- RECIPE -->
+<section id="recipe" class="screen hidden">
+  <div class="topbar">
+    <button class="back" data-go="list">‹ Receitas</button>
+    <button class="link" id="editBtn">Editar</button>
+  </div>
+  <h1 id="rTitle"></h1>
+
+  <div class="card controls">
+    <div class="control">
+      <div>Pessoas / refeições<small id="rBase"></small></div>
+      <div class="stepper">
+        <button id="minus" aria-label="Menos">−</button>
+        <span class="val" id="servings">4</span>
+        <button id="plus" aria-label="Mais">+</button>
+      </div>
+    </div>
+    <div class="control">
+      <div>Tenho balança<small>Mostra em gramas</small></div>
+      <button class="switch" id="swScale" role="switch" aria-label="Tenho balança"></button>
+    </div>
+    <div class="control">
+      <div>Tenho copo medidor<small>Mostra em ml</small></div>
+      <button class="switch" id="swJug" role="switch" aria-label="Tenho copo medidor"></button>
+    </div>
+  </div>
+  <div class="note" id="modeNote"></div>
+
+  <h2>Ingredientes</h2>
+  <div class="card ing"><ul id="rIngredients"></ul></div>
+
+  <h2>Passos</h2>
+  <ol class="steps" id="rSteps"></ol>
+
+  <div class="sticky-bottom"><button class="btn" id="cookBtn">Começar a cozinhar</button></div>
+</section>
+
+<!-- COOK MODE -->
+<section id="cook" class="hidden">
+  <div class="cook-head">
+    <button class="back" id="cookClose" style="color:var(--accent);font-weight:500;padding:10px 0">✕ Sair</button>
+    <span class="muted" id="cookCount" style="font-size:15px"></span>
+  </div>
+  <div class="progress"><i id="cookBar"></i></div>
+  <div class="cook-body" id="cookBody"></div>
+  <div class="timers" id="timers"></div>
+  <div class="cook-nav">
+    <button class="btn secondary prev" id="prevStep">Anterior</button>
+    <button class="btn" id="nextStep">Seguinte</button>
+  </div>
+</section>
+
+<!-- Manual timer sheet -->
+<div class="sheet-bg hidden" id="sheet">
+  <div class="sheet">
+    <h3>Novo timer</h3>
+    <div class="presets" id="presets"></div>
+    <div class="row">
+      <input id="customMin" class="input" type="number" inputmode="numeric" min="1" placeholder="Minutos">
+      <button class="btn" id="customGo" style="flex:0 0 32%">Iniciar</button>
+    </div>
+    <div style="height:8px"></div>
+    <button class="btn ghost" id="sheetClose">Cancelar</button>
+  </div>
+</div>
+
+<script>
+/* ---------------- Storage ---------------- */
+const KEY = 'receitas.v1';
+const SKEY = 'receitas.settings.v1';
+let recipes = load(KEY, null);
+let settings = load(SKEY, { scale: true, jug: true });
+
+if (!recipes) {
+  recipes = [{
+    id: uid(),
+    title: 'Bolo de iogurte',
+    servings: 8,
+    ingredients: [
+      '1 iogurte natural',
+      '3 ovos',
+      '2 chávenas de açúcar',
+      '3 chávenas de farinha',
+      '1/2 chávena de óleo',
+      '1 colher de sopa de fermento em pó',
+      'Raspa de 1 limão',
+      'Manteiga q.b. para untar'
+    ],
+    steps: [
+      'Pré-aquecer o forno a 180 ºC e untar a forma com manteiga.',
+      'Bater os ovos com o açúcar até ficar uma mistura clara e fofa, cerca de 5 minutos.',
+      'Juntar o iogurte, o óleo e a raspa de limão e mexer.',
+      'Envolver a farinha e o fermento, sem bater muito.',
+      'Deitar na forma e levar ao forno durante 35 a 40 minutos.',
+      'Deixar arrefecer 10 minutos antes de desenformar.'
+    ]
+  }];
+  save();
+}
+
+function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }
+function save() { localStorage.setItem(KEY, JSON.stringify(recipes)); }
+function saveSettings() { localStorage.setItem(SKEY, JSON.stringify(settings)); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---------------- Navigation ---------------- */
+let current = null;     // recipe being viewed
+let servings = 4;       // chosen servings for current recipe
+function show(id) {
+  for (const s of ['list', 'add', 'edit', 'recipe']) $('#' + s).classList.toggle('hidden', s !== id);
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { if (b.dataset.go === 'list') renderList(); show(b.dataset.go); });
+
+/* ---------------- Units & conversion ---------------- */
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+// Volumes in ml, masses in g
+const UNITS = [
+  { key: 'kg', kind: 'mass', f: 1000, re: 'kg|kgs|quilos?|quilogramas?' },
+  { key: 'g', kind: 'mass', f: 1, re: 'g|gr|grs|gramas?' },
+  { key: 'l', kind: 'vol', f: 1000, re: 'l|lt|lts|litros?' },
+  { key: 'dl', kind: 'vol', f: 100, re: 'dl|decilitros?' },
+  { key: 'cl', kind: 'vol', f: 10, re: 'cl' },
+  { key: 'ml', kind: 'vol', f: 1, re: 'ml|mililitros?' },
+  { key: 'cs', kind: 'vol', f: 15, re: 'colher(?:es)?\\s+(?:de\\s+)?sopa|colh\\.?\\s*(?:de\\s+)?sopa|c\\.\\s*(?:de\\s+)?sopa|c\\.?s\\.?|tbsp' },
+  { key: 'cc', kind: 'vol', f: 5, re: 'colher(?:es)?\\s+(?:de\\s+)?cha|colh\\.?\\s*(?:de\\s+)?cha|c\\.\\s*(?:de\\s+)?cha|c\\.?c\\.?|tsp' },
+  { key: 'cafe', kind: 'vol', f: 2.5, re: 'colher(?:es)?\\s+(?:de\\s+)?cafe|c\\.\\s*(?:de\\s+)?cafe' },
+  { key: 'chav', kind: 'vol', f: 240, re: 'chavenas?|chav\\.?|xicaras?|cups?' },
+  { key: 'copo', kind: 'vol', f: 200, re: 'copos?' },
+];
+// Density in g/ml for common ingredients (matched by keyword)
+const DENSITY = [
+  ['acucar em po', .5], ['acucar mascavado', .8], ['acucar amarelo', .8], ['acucar', .85],
+  ['farinha', .53], ['amido', .54], ['maizena', .54], ['fecula', .54],
+  ['fermento', .9], ['bicarbonato', .9], ['sal', 1.2], ['cacau', .42], ['chocolate em po', .5],
+  ['manteiga', .96], ['margarina', .96], ['azeite', .92], ['oleo', .92],
+  ['leite condensado', 1.3], ['leite', 1.03], ['natas', 1.0], ['iogurte', 1.03], ['agua', 1], ['caldo', 1], ['vinho', 1], ['sumo', 1.04],
+  ['mel', 1.42], ['xarope', 1.35], ['arroz', .85], ['aveia', .38], ['flocos', .38], ['coco ralado', .35],
+  ['amendoa', .45], ['noz', .45], ['queijo ralado', .4], ['parmesao', .4], ['pao ralado', .45], ['massa', .45],
+  ['lentilhas', .8], ['grao', .75], ['feijao', .75], ['quinoa', .75], ['cuscus', .75], ['sementes', .6],
+];
+function density(name) {
+  const n = norm(name);
+  for (const [k, d] of DENSITY) if (n.includes(k)) return d;
+  return null;
+}
+
+const FRAC_CHARS = { '½': .5, '¼': .25, '¾': .75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': .125 };
+const WORDS = { 'um': 1, 'uma': 1, 'meio': .5, 'meia': .5, 'dois': 2, 'duas': 2, 'tres': 3, 'quatro': 4, 'cinco': 5, 'seis': 6 };
+
+function parseNumber(s) {
+  s = s.trim();
+  let m;
+  if ((m = s.match(/^(\d+)\s+(\d+)\/(\d+)$/))) return +m[1] + m[2] / m[3];
+  if ((m = s.match(/^(\d+)\/(\d+)$/))) return m[1] / m[2];
+  if ((m = s.match(/^(\d+(?:[.,]\d+)?)\s*([½¼¾⅓⅔⅛])$/))) return parseFloat(m[1].replace(',', '.')) + FRAC_CHARS[m[2]];
+  if (FRAC_CHARS[s] !== undefined) return FRAC_CHARS[s];
+  if (WORDS[norm(s)] !== undefined) return WORDS[norm(s)];
+  return parseFloat(s.replace(',', '.'));
+}
+
+const NUM_RE = '(\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:[.,]\\d+)?\\s*[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛]|um|uma|meio|meia|dois|duas|tres|três|quatro|cinco|seis)';
+const UNIT_RE = UNITS.map(u => u.re).join('|');
+const ING_RE = new RegExp('^' + NUM_RE + '(?:\\s*(?:-|a)\\s*' + NUM_RE + ')?\\s*(' + UNIT_RE + ')?(?=\\s|$|\\.)\\.?\\s*(?:de\\s+|d\\x27)?(.*)$', 'i');
+
+function parseIngredient(line) {
+  const clean = line.replace(/^\s*[-•*·–]\s*/, '').trim();
+  const m = norm(clean).match(ING_RE);
+  if (!m) return { qty: null, unit: null, name: clean };
+  // Work on the original text for the name (keep accents) using the same length
+  const name = clean.slice(clean.length - m[4].length).trim();
+  let qty = parseNumber(m[1]);
+  if (m[2]) qty = parseNumber(m[2]); // range: use the bigger value
+  let unit = null;
+  if (m[3]) unit = UNITS.find(u => new RegExp('^(?:' + u.re + ')$', 'i').test(m[3].trim().replace(/\s+/g, ' ')));
+  // "1 g" style needs a unit to be followed by space; a bare number with a word name is a count
+  if (isNaN(qty)) return { qty: null, unit: null, name: clean };
+  return { qty, unit, name: name || clean };
+}
+
+// Nice number formats
+function fmtFrac(x) {
+  if (x <= 0) return '0';
+  const opts = [[0, ''], [.25, '¼'], [1 / 3, '⅓'], [.5, '½'], [2 / 3, '⅔'], [.75, '¾'], [1, '']];
+  let whole = Math.floor(x), rest = x - whole, best = opts[0];
+  for (const o of opts) if (Math.abs(rest - o[0]) < Math.abs(rest - best[0])) best = o;
+  if (best[0] === 1) { whole += 1; best = opts[0]; }
+  if (whole === 0 && !best[1]) return fmtDec(x, 2);
+  return (whole ? whole : '') + best[1];
+}
+function fmtDec(x, d = 1) { return (+x.toFixed(d)).toString().replace('.', ','); }
+function fmtMetric(x) {
+  if (x >= 100) return String(Math.round(x / 5) * 5);
+  if (x >= 10) return String(Math.round(x));
+  return fmtDec(x, 1);
+}
+function plural(n, one, many) { return n > 1.0001 ? many : one; }
+
+// Spoons for small volumes
+function spoons(ml) {
+  const cs = ml / 15;
+  if (cs >= .75) { const v = Math.round(cs * 2) / 2; return fmtFrac(v) + ' ' + plural(v, 'colher de sopa', 'colheres de sopa'); }
+  const cc = ml / 5;
+  const v = Math.max(.25, Math.round(cc * 4) / 4);
+  return fmtFrac(v) + ' ' + plural(v, 'colher de chá', 'colheres de chá');
+}
+function cups(ml) {
+  const c = ml / 240;
+  return fmtFrac(c) + ' ' + plural(c, 'chávena', 'chávenas');
+}
+function grams(g) { return g >= 1000 ? fmtDec(g / 1000, 2) + ' kg' : fmtMetric(g) + ' g'; }
+function mls(ml) { return ml >= 1000 ? fmtDec(ml / 1000, 2) + ' l' : fmtMetric(ml) + ' ml'; }
+function origUnit(u, q) {
+  const labels = {
+    kg: 'kg', g: 'g', l: 'l', dl: 'dl', cl: 'cl', ml: 'ml',
+    cs: plural(q, 'colher de sopa', 'colheres de sopa'), cc: plural(q, 'colher de chá', 'colheres de chá'),
+    cafe: plural(q, 'colher de café', 'colheres de café'), chav: plural(q, 'chávena', 'chávenas'), copo: plural(q, 'copo', 'copos')
+  };
+  return labels[u.key];
+}
+
+// Returns { q: "250 g", approx: bool }
+function convert(ing, factor) {
+  if (ing.qty == null) return { q: '', approx: false };
+  const qty = ing.qty * factor;
+  const u = ing.unit;
+  if (!u) { // whole items (eggs, onions...): no 3¾ eggs
+    const r = qty >= 2 ? Math.round(qty) : Math.max(.5, Math.round(qty * 2) / 2);
+    return { q: fmtFrac(r), approx: Math.abs(r - qty) > .01 };
+  }
+
+  const { scale, jug } = settings;
+  const base = qty * u.f; // g or ml
+  const d = density(ing.name);
+  const isSpoon = ['cs', 'cc', 'cafe'].includes(u.key);
+  const small = u.kind === 'vol' ? base <= 30 : (d ? base / d <= 30 : false);
+
+  // Both tools (or original): keep the recipe's unit, just scaled
+  if (scale && jug) {
+    if (['g', 'ml'].includes(u.key)) return { q: u.key === 'g' ? grams(qty) : mls(qty), approx: false };
+    if (['cs', 'cc', 'cafe', 'chav', 'copo'].includes(u.key)) return { q: fmtFrac(qty) + ' ' + origUnit(u, qty), approx: false };
+    return { q: fmtMetric(qty) + ' ' + origUnit(u, qty), approx: false };
+  }
+
+  // Small amounts stay in spoons whenever possible (everyone has spoons)
+  if (small && (isSpoon || (u.kind === 'mass' && d && !scale))) {
+    const ml = u.kind === 'vol' ? base : base / d;
+    return { q: spoons(ml), approx: u.kind === 'mass' };
+  }
+
+  if (scale) { // scale only: everything in grams
+    if (u.kind === 'mass') return { q: grams(base), approx: false };
+    return { q: grams(base * (d || 1)), approx: true };
+  }
+
+  // No scale
+  if (u.kind === 'mass') {
+    if (!d) return { q: grams(base), approx: false }; // e.g. meat, chocolate: buy/split by package weight
+    const ml = base / d;
+    return jug ? { q: mls(ml), approx: true } : { q: ml < 60 ? spoons(ml) : cups(ml), approx: true };
+  }
+  // Volume, no scale
+  if (jug) return isSpoon ? { q: spoons(base), approx: false } : { q: mls(base), approx: false };
+  return { q: base < 60 ? spoons(base) : cups(base), approx: u.key !== 'chav' && !isSpoon };
+}
+
+function modeText() {
+  const { scale, jug } = settings;
+  if (scale && jug) return 'Medidas como na receita original.';
+  if (scale) return 'Tudo em gramas para pesar na balança. Quantidades pequenas ficam em colheres.';
+  if (jug) return 'Sólidos e líquidos em ml para o copo medidor. Quantidades pequenas em colheres.';
+  return 'Sem balança nem medidor: tudo em chávenas e colheres. Uma chávena = 240 ml.';
+}
+
+/* ---------------- Pasted text parser ---------------- */
+function parseRecipeText(text) {
+  const lines = text.replace(/\r/g, '').split('\n').map(l => l.trim());
+  let title = '', srv = null, ings = [], steps = [], section = null;
+  const isIngHead = l => /^(ingredientes?|ingredients)\b[:\s]*$/i.test(norm(l).replace(/[#*]/g, '').trim());
+  const isStepHead = l => /^(prepara(c|ca)o|modo de prepara(c|ca)o|modo de fazer|instru(c|co)oes|passos|method|directions|instructions|preparation)\b[:\s]*$/i.test(norm(l).replace(/[#*]/g, '').trim());
+  const srvMatch = l => {
+    const m = norm(l).match(/(?:para|serve[s]?|rende|da para|doses?:?|porcoes?:?|pessoas?:?)\s*(\d+)|(\d+)\s*(?:pessoas|doses|porcoes|refeicoes|servings?)/);
+    return m ? +(m[1] || m[2]) : null;
+  };
+  for (const raw of lines) {
+    const l = raw.replace(/^#+\s*/, '').replace(/\*\*/g, '').trim();
+    if (!l) continue;
+    if (!title) { title = l; continue; }
+    if (isIngHead(l)) { section = 'ing'; continue; }
+    if (isStepHead(l)) { section = 'steps'; continue; }
+    if (!srv && l.length < 60) { const s = srvMatch(l); if (s) { srv = s; if (!section) continue; } }
+    if (section === 'ing') ings.push(l.replace(/^\s*[-•*·–]\s*/, ''));
+    else if (section === 'steps') steps.push(l);
+    else {
+      // No headings yet: guess by shape
+      const looksIng = /^[-•*·–]?\s*(\d|[½¼¾⅓⅔⅛])/.test(l) && l.length < 80 && !/^\d+[.)]\s/.test(l) || /q\.?\s?b\.?$/i.test(l);
+      if (looksIng) ings.push(l.replace(/^\s*[-•*·–]\s*/, '')); else steps.push(l);
+    }
+  }
+  // Clean step numbers and split long single paragraphs into sentences
+  steps = steps.map(s => s.replace(/^(passo\s*)?\d+\s*[.)º:-]\s*/i, '').trim()).filter(Boolean);
+  if (steps.length === 1 && steps[0].length > 200) steps = steps[0].split(/(?<=\.)\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/);
+  // Drop a leading "prepare the ingredients" step - it's always added automatically
+  if (steps[0] && /^(preparar|separar|reunir)\s+(todos\s+)?os\s+ingredientes/i.test(steps[0])) steps.shift();
+  return { title, servings: srv || 4, ingredients: ings, steps };
+}
+
+/* ---------------- List screen ---------------- */
+function renderList() {
+  const q = norm($('#search').value || '');
+  const items = recipes.filter(r => norm(r.title).includes(q)).sort((a, b) => a.title.localeCompare(b.title, 'pt'));
+  const box = $('#recipes');
+  if (!recipes.length) { box.innerHTML = '<div class="empty">Ainda não há receitas.<br>Toca em + para adicionar.</div>'; return; }
+  if (!items.length) { box.innerHTML = '<div class="empty">Nada encontrado.</div>'; return; }
+  box.innerHTML = items.map(r => `
+    <button class="card recipe-item" data-id="${r.id}">
+      <span class="dot">${esc((r.title[0] || '?').toUpperCase())}</span>
+      <span><div class="t">${esc(r.title)}</div>
+      <div class="s">${r.servings} ${plural(r.servings, 'pessoa', 'pessoas')} · ${r.ingredients.length} ingredientes · ${r.steps.length + 1} passos</div></span>
+    </button>`).join('');
+  box.querySelectorAll('[data-id]').forEach(b => b.onclick = () => openRecipe(b.dataset.id));
+}
+$('#search').oninput = renderList;
+$('#addBtn').onclick = () => { $('#pasteBox').value = ''; show('add'); };
+
+/* ---------------- Add screen ---------------- */
+$('#fileBtn').onclick = () => $('#fileInput').click();
+$('#fileInput').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const text = await f.text();
+  e.target.value = '';
+  try {
+    const j = JSON.parse(text);
+    const list = Array.isArray(j) ? j : [j];
+    const ok = list.filter(r => r && r.title && Array.isArray(r.ingredients) && Array.isArray(r.steps));
+    if (ok.length) {
+      ok.forEach(r => recipes.push({ id: uid(), title: r.title, servings: +r.servings || 4, ingredients: r.ingredients, steps: r.steps }));
+      save(); renderList(); show('list');
+      return;
+    }
+  } catch {}
+  $('#pasteBox').value = text;
+};
+$('#blankBtn').onclick = () => openEditor({ title: '', servings: 4, ingredients: [], steps: [] }, true);
+$('#parseBtn').onclick = () => {
+  const t = $('#pasteBox').value.trim();
+  if (!t) { $('#pasteBox').focus(); return; }
+  openEditor(parseRecipeText(t), true);
+};
+
+/* ---------------- Editor ---------------- */
+let editing = null, editingIsNew = false;
+function openEditor(r, isNew) {
+  editing = r; editingIsNew = isNew;
+  $('#editHeading').textContent = isNew ? 'Rever receita' : 'Editar receita';
+  $('#fTitle').value = r.title || '';
+  $('#fServings').value = r.servings || 4;
+  $('#fIngredients').value = (r.ingredients || []).join('\n');
+  $('#fSteps').value = (r.steps || []).join('\n');
+  $('#editDelete').classList.toggle('hidden', isNew);
+  show('edit');
+}
+$('#editCancel').onclick = () => editingIsNew ? show('add') : openRecipe(editing.id);
+$('#editSave').onclick = () => {
+  const lines = id => $(id).value.split('\n').map(s => s.trim()).filter(Boolean);
+  const data = {
+    title: $('#fTitle').value.trim() || 'Sem nome',
+    servings: Math.max(1, parseInt($('#fServings').value) || 4),
+    ingredients: lines('#fIngredients'),
+    steps: lines('#fSteps').map(s => s.replace(/^\d+\s*[.)]\s*/, '')),
+  };
+  if (editingIsNew) { const r = { id: uid(), ...data }; recipes.push(r); save(); openRecipe(r.id); }
+  else { Object.assign(editing, data); save(); openRecipe(editing.id); }
+};
+$('#editDelete').onclick = () => {
+  if (!confirm('Apagar "' + editing.title + '"? Não dá para desfazer.')) return;
+  recipes = recipes.filter(r => r.id !== editing.id); save(); renderList(); show('list');
+};
+
+/* ---------------- Recipe screen ---------------- */
+function openRecipe(id) {
+  current = recipes.find(r => r.id === id);
+  servings = current.servings;
+  renderRecipe();
+  show('recipe');
+}
+function ingredientRows() {
+  const factor = servings / current.servings;
+  return current.ingredients.map(line => {
+    const p = parseIngredient(line);
+    const c = convert(p, factor);
+    return { ...c, name: p.qty == null ? line : p.name };
+  });
+}
+function renderRecipe() {
+  $('#rTitle').textContent = current.title;
+  $('#servings').textContent = servings;
+  $('#rBase').textContent = 'A receita original é para ' + current.servings;
+  $('#swScale').classList.toggle('on', settings.scale);
+  $('#swJug').classList.toggle('on', settings.jug);
+  $('#swScale').setAttribute('aria-checked', settings.scale);
+  $('#swJug').setAttribute('aria-checked', settings.jug);
+  $('#modeNote').textContent = modeText();
+  $('#rIngredients').innerHTML = ingredientRows().map(r =>
+    `<li><span class="q">${r.approx ? '<span class="approx">≈ </span>' : ''}${esc(r.q)}</span><span>${esc(r.name)}</span></li>`).join('') || '<li class="muted">Sem ingredientes</li>';
+  $('#rSteps').innerHTML = ['Preparar os ingredientes: medir e deixar tudo à mão.', ...current.steps].map(s => `<li>${esc(s)}</li>`).join('');
+}
+$('#minus').onclick = () => { if (servings > 1) { servings--; renderRecipe(); } };
+$('#plus').onclick = () => { servings++; renderRecipe(); };
+$('#swScale').onclick = () => { settings.scale = !settings.scale; saveSettings(); renderRecipe(); };
+$('#swJug').onclick = () => { settings.jug = !settings.jug; saveSettings(); renderRecipe(); };
+$('#editBtn').onclick = () => openEditor(current, false);
+
+/* ---------------- Cook mode ---------------- */
+let step = 0, checked = new Set(), wakeLock = null;
+$('#cookBtn').onclick = async () => {
+  step = 0; checked = new Set();
+  $('#cook').classList.remove('hidden');
+  renderCook();
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+};
+$('#cookClose').onclick = () => {
+  if (timers.some(t => !t.done) && !confirm('Há timers a correr. Sair na mesma?')) return;
+  timers = []; renderTimers(); stopAlarm();
+  $('#cook').classList.add('hidden');
+  wakeLock?.release?.(); wakeLock = null;
+};
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && !$('#cook').classList.contains('hidden')) {
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+  }
+});
+
+function findTimes(text) {
+  const out = [];
+  const re = /(\d+(?:[.,]\d+)?)(?:\s*(?:a|-|–|ou)\s*(\d+(?:[.,]\d+)?))?\s*(horas?|h\b|minutos?|mins?\b|m\b|segundos?|seg\b|s\b)/gi;
+  let m;
+  while ((m = re.exec(text))) {
+    const n = parseFloat((m[2] || m[1]).replace(',', '.'));
+    const u = m[3].toLowerCase();
+    const sec = u.startsWith('h') ? n * 3600 : u.startsWith('s') ? n : n * 60;
+    if (sec > 0 && sec <= 24 * 3600) out.push({ sec, label: m[0].trim() });
+  }
+  return out;
+}
+
+function renderCook() {
+  const total = current.steps.length + 1;
+  $('#cookCount').textContent = `Passo ${step + 1} de ${total}`;
+  $('#cookBar').style.width = ((step + 1) / total * 100) + '%';
+  $('#prevStep').style.visibility = step === 0 ? 'hidden' : 'visible';
+  $('#nextStep').textContent = step === total - 1 ? 'Terminar' : 'Seguinte';
+  const body = $('#cookBody');
+
+  if (step === 0) {
+    const rows = ingredientRows();
+    body.innerHTML = `
+      <div class="cook-label">Passo 1</div>
+      <div class="cook-text">Preparar os ingredientes</div>
+      <div class="muted" style="margin:-12px 0 14px;font-size:15px">Para ${servings} ${plural(servings, 'pessoa', 'pessoas')}. Mede tudo e deixa à mão. Toca em cada um quando estiver pronto.</div>
+      <div class="card check" style="padding:2px 16px"><ul>${rows.map((r, i) => `
+        <li><button data-i="${i}" class="${checked.has(i) ? 'done' : ''}">
+          <span class="box">${checked.has(i) ? '✓' : ''}</span>
+          <span class="txt">${r.q ? `<b>${r.approx ? '≈ ' : ''}${esc(r.q)}</b> ` : ''}${esc(r.name)}</span>
+        </button></li>`).join('')}</ul></div>
+      <div style="height:16px"></div>
+      <div class="timer-btns"><button class="chip plain" id="manualTimer">+ Timer</button></div>`;
+    body.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+      const i = +b.dataset.i; checked.has(i) ? checked.delete(i) : checked.add(i); renderCook();
+    });
+  } else {
+    const text = current.steps[step - 1];
+    const times = findTimes(text);
+    body.innerHTML = `
+      <div class="cook-label">Passo ${step + 1}</div>
+      <div class="cook-text">${esc(text)}</div>
+      <div class="timer-btns">
+        ${times.map((t, i) => `<button class="chip" data-t="${i}">⏱ ${esc(t.label)}</button>`).join('')}
+        <button class="chip plain" id="manualTimer">+ Timer</button>
+      </div>`;
+    body.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
+      const t = times[+b.dataset.t];
+      startTimer(t.sec, `Passo ${step + 1} · ${t.label}`);
+    });
+  }
+  $('#manualTimer').onclick = openSheet;
+  body.scrollTop = 0;
+}
+$('#prevStep').onclick = () => { if (step > 0) { step--; renderCook(); } };
+$('#nextStep').onclick = () => {
+  if (step < current.steps.length) { step++; renderCook(); }
+  else $('#cookClose').click();
+};
+
+/* ---------------- Timers ---------------- */
+let timers = [], tick = null, audioCtx = null, alarm = null;
+function unlockAudio() {
+  if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {} }
+  audioCtx?.resume?.();
+}
+function startTimer(sec, label) {
+  unlockAudio();
+  timers.push({ id: uid(), label, end: Date.now() + sec * 1000, done: false });
+  renderTimers();
+  if (!tick) tick = setInterval(renderTimers, 250);
+}
+function fmtTime(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0');
+}
+function renderTimers() {
+  const now = Date.now();
+  let ringing = false;
+  timers.forEach(t => { if (!t.done && t.end <= now) t.done = true; if (t.done) ringing = true; });
+  $('#timers').innerHTML = timers.map(t => `
+    <div class="timer ${t.done ? 'ring' : ''}">
+      <div style="min-width:0"><div class="tt">${esc(t.label)}</div><div class="tv">${t.done ? 'Pronto!' : fmtTime(t.end - now)}</div></div>
+      <button class="x" data-x="${t.id}">${t.done ? 'Parar' : 'Cancelar'}</button>
+    </div>`).join('');
+  $('#timers').querySelectorAll('[data-x]').forEach(b => b.onclick = () => {
+    timers = timers.filter(t => t.id !== b.dataset.x); renderTimers();
+  });
+  if (ringing) startAlarm(); else stopAlarm();
+  if (!timers.length && tick) { clearInterval(tick); tick = null; }
+}
+function beep() {
+  if (!audioCtx) return;
+  const t0 = audioCtx.currentTime;
+  [0, .25, .5].forEach(d => {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = 880; o.type = 'sine';
+    g.gain.setValueAtTime(0, t0 + d); g.gain.linearRampToValueAtTime(.4, t0 + d + .02); g.gain.linearRampToValueAtTime(0, t0 + d + .18);
+    o.connect(g).connect(audioCtx.destination); o.start(t0 + d); o.stop(t0 + d + .2);
+  });
+  navigator.vibrate?.([200, 100, 200]);
+}
+function startAlarm() { if (alarm) return; beep(); alarm = setInterval(beep, 1500); }
+function stopAlarm() { clearInterval(alarm); alarm = null; }
+
+/* Manual timer sheet */
+const PRESETS = [1, 3, 5, 10, 15, 20, 30, 45];
+$('#presets').innerHTML = PRESETS.map(m => `<button class="chip" data-m="${m}">${m} min</button>`).join('');
+$('#presets').querySelectorAll('[data-m]').forEach(b => b.onclick = () => { closeSheet(); startTimer(+b.dataset.m * 60, `Timer · ${b.dataset.m} min`); });
+function openSheet() { $('#customMin').value = ''; $('#sheet').classList.remove('hidden'); }
+function closeSheet() { $('#sheet').classList.add('hidden'); }
+$('#sheetClose').onclick = closeSheet;
+$('#sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
+$('#customGo').onclick = () => {
+  const m = parseFloat(($('#customMin').value || '').replace(',', '.'));
+  if (!(m > 0)) { $('#customMin').focus(); return; }
+  closeSheet(); startTimer(m * 60, `Timer · ${fmtDec(m)} min`);
+};
+
+/* ---------------- Start ---------------- */
+renderList();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
