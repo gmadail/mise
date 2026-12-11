@@ -544,7 +544,7 @@ function parseNumber(s) {
 
 const NUM_RE = '(\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:[.,]\\d+)?\\s*[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛]|um|uma|meio|meia|dois|duas|tres|três|quatro|cinco|seis)';
 const UNIT_RE = UNITS.map(u => u.re).join('|');
-const ING_RE = new RegExp('^' + NUM_RE + '(?:\\s*(?:-|a)\\s*' + NUM_RE + ')?\\s*(' + UNIT_RE + ')?(?=\\s|$|\\.)\\.?\\s*(?:de\\s+|d\\x27)?(.*)$', 'i');
+const ING_RE = new RegExp('^' + NUM_RE + '(?:\\s*(?:-|–|a)\\s*' + NUM_RE + ')?\\s*(' + UNIT_RE + ')?(?=\\s|$|\\.)\\.?\\s*(?:de\\s+|d\\x27)?(.*)$', 'i');
 
 function parseIngredient(line) {
   const clean = line.replace(/^\s*[-•*·–]\s*/, '').trim();
@@ -668,17 +668,18 @@ function parseRecipeText(text) {
   // A short line ending in ":" inside the ingredients is a sub-heading ("Para servir:")
   const isSubHead = l => l.length < 40 && /:$/.test(l) && !/\d/.test(l);
   const srvMatch = l => {
-    const m = norm(l).match(/(?:para|serve[s]?|rende|da para|doses?:?|porcoes?:?|pessoas?:?)\s*(\d+)|(\d+)\s*(?:pessoas|doses|porcoes|refeicoes|servings?)/);
+    const m = norm(l).match(/(?:para|serve[s]?|rende|da para|doses?:?|porcoes?:?|pessoas?:?)\s*(\d+)|(\d+)\s*(?:pessoas?|doses?|porcoes|porcao|refeicoes|refeicao|servings?)\b/);
     return m ? +(m[1] || m[2]) : null;
   };
   for (const raw of lines) {
     const l = raw.replace(/^#+\s*/, '').replace(/\*\*/g, '').trim();
     if (!l) continue;
     if (!title) { title = l; continue; }
+    if (!section && !ings.length && !steps.length && !srv && /^(de|da|do|das|dos|com|e|à|ao|em|na|no)\s/.test(l) && l.length < 50) { title += ' ' + l; continue; }
     if (!srv && l.length < 60) { const s = srvMatch(l); if (s) { srv = s; if (!section && !isIngHead(l)) continue; } }
     if (isIngHead(l)) { section = 'ing'; continue; }
     if (isStepHead(l)) { section = 'steps'; continue; }
-    if (isNoteHead(l)) { section = 'notes'; notes.push(l.replace(/^\s*[-•*·–]\s*/, '')); continue; }
+    if (isNoteHead(l)) { section = 'notes'; if (clean(l).replace(/:$/, '').split(/\s+/).length > 2) notes.push(l.replace(/^\s*[-•*·–]\s*/, '')); continue; }
     if (section === 'notes' || isNoteLine(l)) { notes.push(l.replace(/^\s*[-•*·–]\s*/, '')); continue; }
     if (section === 'ing') { if (!isSubHead(l)) ings.push(l.replace(/^\s*[-•*·–]\s*/, '')); }
     else if (section === 'steps') steps.push(l);
@@ -690,6 +691,20 @@ function parseRecipeText(text) {
       if (looksIng) ings.push(l.replace(/^\s*[-•*·–]\s*/, '')); else steps.push(l);
     }
   }
+  // Join lines that were cut mid-sentence (PDFs, narrow columns)
+  const LABEL = /^[A-ZÀ-Ú][^:.]{0,30}:\s/;
+  const labeled = steps.filter(x => LABEL.test(x)).length >= 2;
+  const NUMBERED = /^(passo\s*)?\d+\s*[.)º:-]\s/i;
+  const numbered = steps.filter(x => NUMBERED.test(x)).length >= 2;
+  steps = steps.reduce((acc, x) => {
+    const prev = acc[acc.length - 1];
+    const cont = prev && (
+      labeled ? !LABEL.test(x) :
+      numbered ? !NUMBERED.test(x) :
+      (/^[a-zà-ú(]/.test(x) || !/[.!?:)]$/.test(prev)));
+    if (cont) acc[acc.length - 1] = prev + ' ' + x; else acc.push(x);
+    return acc;
+  }, []);
   // Clean step numbers and split long single paragraphs into sentences
   steps = steps.map(s => s.replace(/^(passo\s*)?\d+\s*[.)º:-]\s*/i, '').trim()).filter(Boolean);
   if (steps.length === 1 && steps[0].length > 200) steps = steps[0].split(/(?<=\.)\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/);
@@ -737,13 +752,19 @@ async function pdfText(file) {
       const y = it.transform[5], x = it.transform[4];
       let line = lines.find(l => Math.abs(l.y - y) < Math.max(2, (it.height || 10) * 0.4));
       if (!line) lines.push(line = { y, parts: [] });
-      line.parts.push({ x, s: it.str });
+      line.parts.push({ x, w: it.width || 0, h: it.height || 10, s: it.str });
     }
     lines.sort((a, b) => b.y - a.y);
     let prevY = null;
     for (const l of lines) {
       if (prevY !== null && prevY - l.y > 22) out.push(''); // bigger gap = new block
-      out.push(l.parts.sort((a, b) => a.x - b.x).map(p => p.s).join(' ').replace(/\s+/g, ' ').trim());
+      // Side-by-side columns (a big gap on the same line) become separate lines
+      const parts = l.parts.sort((a, b) => a.x - b.x); let seg = [], end = null;
+      for (const pt of parts) {
+        if (end !== null && pt.x - end > pt.h * 2.5 && seg.length) { out.push(seg.join(' ').replace(/\s+/g, ' ').trim()); seg = []; }
+        seg.push(pt.s); end = pt.x + pt.w;
+      }
+      out.push(seg.join(' ').replace(/\s+/g, ' ').trim());
       prevY = l.y;
     }
     out.push('');
