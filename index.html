@@ -275,7 +275,7 @@
     <button class="btn secondary" id="fileBtn">Abrir ficheiro</button>
     <button class="btn secondary" id="blankBtn">Escrever à mão</button>
   </div>
-  <input id="fileInput" type="file" accept=".txt,.md,.json,text/plain,application/json" class="hidden">
+  <input id="fileInput" type="file" accept=".txt,.md,.json,.pdf,text/plain,application/json,application/pdf" class="hidden">
   <div style="height:10px"></div>
   <button class="btn" id="parseBtn">Continuar</button>
 </section>
@@ -723,10 +723,42 @@ $('#addBtn').onclick = () => { $('#pasteBox').value = ''; show('add'); };
 
 /* ---------------- Add screen ---------------- */
 $('#fileBtn').onclick = () => $('#fileInput').click();
+// PDFs: read the text with pdf.js (loaded only when needed), rebuilding lines from the text positions
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
+async function pdfText(file) {
+  const pdfjs = await import(PDFJS + 'pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const out = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const items = (await (await doc.getPage(n)).getTextContent()).items.filter(i => i.str !== undefined);
+    const lines = [];
+    for (const it of items) {
+      const y = it.transform[5], x = it.transform[4];
+      let line = lines.find(l => Math.abs(l.y - y) < Math.max(2, (it.height || 10) * 0.4));
+      if (!line) lines.push(line = { y, parts: [] });
+      line.parts.push({ x, s: it.str });
+    }
+    lines.sort((a, b) => b.y - a.y);
+    let prevY = null;
+    for (const l of lines) {
+      if (prevY !== null && prevY - l.y > 22) out.push(''); // bigger gap = new block
+      out.push(l.parts.sort((a, b) => a.x - b.x).map(p => p.s).join(' ').replace(/\s+/g, ' ').trim());
+      prevY = l.y;
+    }
+    out.push('');
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 $('#fileInput').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  const text = await f.text();
   e.target.value = '';
+  let text;
+  if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+    try { toast('A ler o PDF...'); text = await pdfText(f); }
+    catch { toast('Não deu para abrir este PDF', true); return; }
+    if (!text.trim()) { toast('Este PDF é só uma imagem, não tem texto para ler', true); return; }
+  } else text = await f.text();
   try {
     const j = JSON.parse(text);
     const list = Array.isArray(j) ? j : [j];
