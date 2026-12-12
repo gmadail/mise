@@ -271,9 +271,9 @@
     <button class="back" data-go="list"><svg class="i" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Receitas</button>
   </div>
   <h1>Nova receita</h1>
-  <label class="field" for="pasteBox">Cola aqui a receita</label>
+  <label class="field" for="pasteBox">Cola aqui a receita ou o link</label>
   <textarea id="pasteBox" class="input" style="min-height:260px" placeholder="Bolo de iogurte&#10;Para 8 pessoas&#10;&#10;Ingredientes&#10;1 iogurte natural&#10;2 chávenas de farinha&#10;...&#10;&#10;Preparação&#10;1. Pré-aquecer o forno a 180 ºC.&#10;2. ..."></textarea>
-  <div class="hint">Pode vir de um site, de uma nota ou de uma mensagem. A app separa o título, os ingredientes e os passos.</div>
+  <div class="hint">Pode ser o texto de um site, de uma nota ou de uma mensagem, ou só o link de uma receita. A app separa o título, os ingredientes e os passos.</div>
   <div style="height:16px"></div>
   <div class="row">
     <button class="btn secondary" id="fileBtn">Abrir ficheiro</button>
@@ -798,11 +798,83 @@ $('#fileInput').onchange = async e => {
   toast('Ficheiro aberto. Revê e carrega em Continuar');
 };
 $('#blankBtn').onclick = () => openEditor({ title: '', servings: 4, ingredients: [], steps: [] }, true);
-$('#parseBtn').onclick = () => {
+$('#parseBtn').onclick = async () => {
   const t = $('#pasteBox').value.trim();
   if (!t) { $('#pasteBox').focus(); toast('Cola ou escreve uma receita primeiro', true); return; }
-  openEditor(parseRecipeText(t), true);
+  const url = /^https?:\/\/\S+$/i.test(t) ? t : null;
+  if (!url) { openEditor(parseRecipeText(t), true); return; }
+  const btn = $('#parseBtn'); btn.disabled = true; btn.textContent = 'A abrir o link...';
+  try {
+    const r = await recipeFromLink(url);
+    if (r) openEditor(r, true); else toast('Não encontrei uma receita nesse link', true);
+  } catch { toast(navigator.onLine === false ? 'Sem internet' : 'Não deu para abrir esse link', true); }
+  btn.disabled = false; btn.textContent = 'Continuar';
 };
+
+/* Recipes from a link. Browsers can't read other sites directly, so the page is fetched through
+   r.jina.ai. Most recipe sites describe the recipe in a hidden standard block (schema.org Recipe);
+   if there is none, the page text goes through the normal paste reader. */
+const READER = 'https://r.jina.ai/';
+async function fetchWithTimeout(u, opt = {}, ms = 25000) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+  try { return await fetch(u, { ...opt, signal: c.signal }); } finally { clearTimeout(t); }
+}
+async function recipeFromLink(url) {
+  const host = new URL(url).hostname.replace(/^www\./, '');
+  const res = await fetchWithTimeout(READER + url, { headers: { 'X-Return-Format': 'html' } });
+  if (!res.ok) throw new Error(res.status);
+  const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+  const ld = findLdRecipe(doc);
+  let r;
+  if (ld) r = recipeFromLd(ld, host);
+  else {
+    const txt = await fetchWithTimeout(READER + url, { headers: { 'X-Return-Format': 'text' } });
+    if (!txt.ok) return null;
+    r = parseRecipeText((await txt.text()).replace(/^(Title|URL Source|Markdown Content|Published Time):.*$/gm, ''));
+    if (!r.ingredients.length && !r.steps.length) return null;
+  }
+  r.notes = [...(r.notes || []), 'Receita de ' + url];
+  return r;
+}
+function findLdRecipe(doc) {
+  const isRecipe = o => o && [].concat(o['@type'] || []).some(t => /recipe/i.test(t));
+  const walk = o => {
+    if (!o || typeof o !== 'object') return null;
+    if (Array.isArray(o)) { for (const x of o) { const f = walk(x); if (f) return f; } return null; }
+    if (isRecipe(o)) return o;
+    return walk(o['@graph']) || walk(o.mainEntity) || null;
+  };
+  for (const sc of doc.querySelectorAll('script[type="application/ld+json"]')) {
+    try { const f = walk(JSON.parse(sc.textContent)); if (f) return f; } catch {}
+  }
+  return null;
+}
+function plainText(h) { return new DOMParser().parseFromString(String(h || ''), 'text/html').body.textContent.replace(/\s+/g, ' ').trim(); }
+function recipeFromLd(o, host) {
+  const steps = [];
+  const addSteps = x => {
+    if (!x) return;
+    if (typeof x === 'string') { plainText(x).split(/\s*\n\s*|(?<=\.)\s+(?=\d+\.\s)/).forEach(t => t && steps.push(t)); return; }
+    if (Array.isArray(x)) { x.forEach(addSteps); return; }
+    if (x.itemListElement) { addSteps(x.itemListElement); return; }
+    const t = plainText(x.text || x.name || ''); if (t) steps.push(t);
+  };
+  addSteps(o.recipeInstructions);
+  const yieldTxt = [].concat(o.recipeYield || []).map(String).join(' ');
+  const srv = parseInt((yieldTxt.match(/\d+/) || [])[0]) || 4;
+  let img = o.image; if (Array.isArray(img)) img = img[0]; if (img && typeof img === 'object') img = img.url;
+  const r = {
+    title: plainText(o.name) || 'Sem nome',
+    servings: srv,
+    ingredients: [].concat(o.recipeIngredient || o.ingredients || []).map(plainText).filter(Boolean)
+      .map(t => t.replace(/^1\s+q\.?\s?b\.?\s+(.+)$/i, '$1 q.b.')),
+    steps: steps.map(s => s.replace(/^(passo\s*)?\d+\s*[.)º:-]\s*/i, '')).filter(Boolean),
+    notes: [],
+  };
+  if (r.steps[0] && /^(preparar|separar|reunir)\s+(todos\s+)?os\s+ingredientes/i.test(r.steps[0])) r.steps.shift();
+  if (img && /^https?:/.test(img)) r.image = { url: img, thumb: img, credit: 'Foto de ' + host, link: img, source: 'site' };
+  return r;
+}
 
 /* ---------------- Editor ---------------- */
 let editing = null, editingIsNew = false;
@@ -828,7 +900,12 @@ $('#editSave').onclick = () => {
     notes: lines('#fNotes'),
   };
   data.updatedAt = Date.now();
-  if (editingIsNew) { const r = { id: uid(), ...data }; recipes.push(r); save(); renderList(); show('list'); toast('Receita adicionada'); findPhoto(r); }
+  if (editingIsNew) {
+    const r = { id: uid(), ...data };
+    if (editing.image) r.image = editing.image; // photo from the recipe's own site
+    recipes.push(r); save(); renderList(); show('list'); toast('Receita adicionada');
+    if (!r.image) findPhoto(r);
+  }
   else { Object.assign(editing, data); save(); openRecipe(editing.id); toast('Alterações guardadas'); }
 };
 $('#editDelete').onclick = () => {
